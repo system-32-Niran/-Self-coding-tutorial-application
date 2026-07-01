@@ -1,5 +1,6 @@
 export type ProviderMode = "mock" | "openai" | "claude" | "gemini";
 export type SkillStatus = "known" | "learning" | "unknown";
+export type GuideDetailMode = "detail" | "more" | "answer";
 
 export interface AppSettings {
   provider: ProviderMode;
@@ -32,10 +33,13 @@ export interface GuideSession {
   goal: string;
   detectedStack: string[];
   items: GuideItem[];
+  createdAt?: string;
 }
 
 export interface GuideDetail {
   itemId: string;
+  mode?: GuideDetailMode;
+  depth?: number;
   purpose: string;
   howToUse: string;
   techniques: string[];
@@ -43,6 +47,9 @@ export interface GuideDetail {
   commentSkeleton: string[];
   tinyExample: string;
   practiceTasks: string[];
+  deeperHints?: string[];
+  completeCode?: string;
+  answerNotes?: string[];
 }
 
 export interface Skill {

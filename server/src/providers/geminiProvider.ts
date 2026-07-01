@@ -40,16 +40,25 @@ export class GeminiProvider implements AiProvider {
   }
 
   private async callJson<T>(taskName: string, payload: unknown): Promise<T> {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    const modelPath = this.model.startsWith("models/") ? this.model : `models/${this.model}`;
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/${modelPath}:generateContent?key=${encodeURIComponent(this.apiKey)}`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": this.apiKey
+        "content-type": "application/json"
       },
       body: JSON.stringify({
-        model: this.model,
-        system_instruction: SYSTEM_PROMPT,
-        input: jsonTask(taskName, payload)
+        systemInstruction: {
+          parts: [{ text: SYSTEM_PROMPT }]
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: jsonTask(taskName, payload) }]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: "application/json"
+        }
       })
     });
 

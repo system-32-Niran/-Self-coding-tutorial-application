@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { AppSettings, GuideItem, Skill, SkillCardInput, SkillStatus } from "./types.js";
+import type { AppSettings, GuideItem, GuideSession, Skill, SkillCardInput, SkillStatus } from "./types.js";
 
 const dataDir = path.resolve(process.cwd(), "data");
 fs.mkdirSync(dataDir, { recursive: true });
@@ -131,6 +131,60 @@ export function insertGuideSession(goal: string, detectedStack: string[], items:
     throw error;
   }
   return sessionId;
+}
+
+export function listGuideSessions(limit = 30): GuideSession[] {
+  const rows = db.prepare(`
+    SELECT id, goal, detected_stack_json as detectedStackJson, outline_json as outlineJson, created_at as createdAt
+    FROM guide_sessions
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(limit) as Array<{
+    id: number;
+    goal: string;
+    detectedStackJson: string;
+    outlineJson: string;
+    createdAt: string;
+  }>;
+
+  return rows.map((row) => ({
+    id: row.id,
+    goal: row.goal,
+    detectedStack: JSON.parse(row.detectedStackJson) as string[],
+    items: JSON.parse(row.outlineJson) as GuideItem[],
+    createdAt: row.createdAt
+  }));
+}
+
+export function getGuideSession(sessionId: number): GuideSession | undefined {
+  const session = db.prepare(`
+    SELECT id, goal, detected_stack_json as detectedStackJson, created_at as createdAt
+    FROM guide_sessions
+    WHERE id = ?
+  `).get(sessionId) as
+    | {
+        id: number;
+        goal: string;
+        detectedStackJson: string;
+        createdAt: string;
+      }
+    | undefined;
+
+  if (!session) return undefined;
+  const items = db.prepare(`
+    SELECT id, title, summary, kind, suggested_file as suggestedFile, sort_order as "order", status
+    FROM guide_items
+    WHERE session_id = ?
+    ORDER BY sort_order ASC
+  `).all(sessionId) as unknown as GuideItem[];
+
+  return {
+    id: session.id,
+    goal: session.goal,
+    detectedStack: JSON.parse(session.detectedStackJson) as string[],
+    items,
+    createdAt: session.createdAt
+  };
 }
 
 export function getGuideItem(sessionId: number, itemId: string): GuideItem | undefined {

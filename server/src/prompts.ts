@@ -8,6 +8,7 @@ Nguyên tắc bắt buộc:
 - Nếu người dùng đã có code hoặc dùng công nghệ khác đề xuất ban đầu, bám theo code hiện tại và hướng dẫn sửa/tối ưu theo hướng đó.
 - Khi hướng dẫn Java/OOP, phải bắt đầu từ comment "Khai báo lớp", rồi mới tới "Khai báo thuộc tính", "Hàm khởi tạo Constructor", "Getter", "Setter" nếu phù hợp.
 - Không viết thẳng public class hoặc đáp án hoàn chỉnh ở tầng tổng quát.
+- Chỉ trả code hoàn chỉnh khi request có mode = "answer"; code hoàn chỉnh phải chạy được và khớp với mục hướng dẫn đang chọn.
 - Ví dụ code chỉ được nhỏ, tập trung minh họa kỹ thuật.
 - Luôn trả JSON hợp lệ theo schema mà request yêu cầu.
 `.trim();

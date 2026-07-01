@@ -1,11 +1,12 @@
 import cors from "cors";
-import dotenv from "dotenv";
 import express from "express";
 import { z } from "zod";
 import {
   getGuideItem,
+  getGuideSession,
   getSettings,
   insertGuideSession,
+  listGuideSessions,
   listSkills,
   saveCodeReview,
   saveGuideDetail,
@@ -14,18 +15,22 @@ import {
   upsertSkill,
   upsertSuggestedSkills
 } from "./db.js";
+import { loadRuntimeEnv, providerKeyStatus } from "./env.js";
 import {
   applyCommentPreview,
   buildCommentPreview,
+  createProjectEntry,
+  deleteProjectEntry,
   ensureDirectory,
   listProjectFiles,
   readProjectFile,
+  renameProjectEntry,
   writeProjectFile
 } from "./fileSystem.js";
 import { analyzeLocally } from "./localAnalyzer.js";
 import { getProvider } from "./providers/index.js";
 
-dotenv.config();
+loadRuntimeEnv();
 
 const app = express();
 const port = Number(process.env.PORT ?? 8787);
@@ -39,6 +44,14 @@ app.get("/api/health", (_req, res) => {
 
 app.get("/api/settings", (_req, res) => {
   res.json(getSettings());
+});
+
+app.get("/api/providers/status", (_req, res) => {
+  const settings = getSettings();
+  res.json({
+    provider: settings.provider,
+    keys: providerKeyStatus([settings.currentProjectPath])
+  });
 });
 
 app.post("/api/settings", (req, res) => {
@@ -96,6 +109,45 @@ app.post("/api/files/save", async (req, res, next) => {
   }
 });
 
+app.post("/api/files/create", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const body = z
+      .object({
+        parentPath: z.string().optional(),
+        name: z.string().min(1),
+        type: z.enum(["file", "directory"])
+      })
+      .parse(req.body);
+    const entry = await createProjectEntry(root, body.parentPath, body.name, body.type);
+    res.json({ ok: true, entry });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/files/rename", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const body = z.object({ relativePath: z.string().min(1), newName: z.string().min(1) }).parse(req.body);
+    const relativePath = await renameProjectEntry(root, body.relativePath, body.newName);
+    res.json({ ok: true, relativePath });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/files/delete", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const body = z.object({ relativePath: z.string().min(1) }).parse(req.body);
+    await deleteProjectEntry(root, body.relativePath);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/files/comment-preview", async (req, res, next) => {
   try {
     const root = requireProjectRoot();
@@ -109,7 +161,7 @@ app.post("/api/files/comment-preview", async (req, res, next) => {
       .parse(req.body);
     const code = await readProjectFile(root, body.relativePath);
     const settings = getSettings();
-    const provider = settings.provider === "mock" ? undefined : getProvider(settings.provider);
+    const provider = settings.provider === "mock" ? undefined : getProvider(settings.provider, [settings.currentProjectPath]);
     const preview = provider
       ? await provider.createCommentPreview({ ...body, code })
       : buildCommentPreview(body.relativePath, code, body.guideText ?? body.goal);
@@ -139,6 +191,21 @@ app.post("/api/files/apply-comment", async (req, res, next) => {
   }
 });
 
+app.get("/api/guides/sessions", (_req, res) => {
+  res.json({ sessions: listGuideSessions() });
+});
+
+app.get("/api/guides/sessions/:id", (req, res, next) => {
+  try {
+    const sessionId = z.coerce.number().int().positive().parse(req.params.id);
+    const session = getGuideSession(sessionId);
+    if (!session) throw new Error("Không tìm thấy phiên hướng dẫn");
+    res.json(session);
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/guides/create", async (req, res, next) => {
   try {
     const body = z
@@ -148,7 +215,8 @@ app.post("/api/guides/create", async (req, res, next) => {
         currentCode: z.string().optional()
       })
       .parse(req.body);
-    const provider = getProvider(getSettings().provider);
+    const settings = getSettings();
+    const provider = getProvider(settings.provider, [settings.currentProjectPath]);
     const result = await provider.createGuide({ ...body, knownSkills: listSkills() });
     const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items);
     upsertSuggestedSkills(result.suggestedSkills);
@@ -165,17 +233,22 @@ app.post("/api/guides/detail", async (req, res, next) => {
         sessionId: z.number(),
         itemId: z.string().min(1),
         goal: z.string().min(1),
-        currentCode: z.string().optional()
+        currentCode: z.string().optional(),
+        depth: z.number().int().min(1).max(6).optional(),
+        mode: z.enum(["detail", "more", "answer"]).optional()
       })
       .parse(req.body);
     const item = getGuideItem(body.sessionId, body.itemId);
     if (!item) throw new Error("Không tìm thấy guide item");
-    const provider = getProvider(getSettings().provider);
+    const settings = getSettings();
+    const provider = getProvider(settings.provider, [settings.currentProjectPath]);
     const result = await provider.getGuideDetail({
       goal: body.goal,
       item,
       currentCode: body.currentCode,
-      knownSkills: listSkills()
+      knownSkills: listSkills(),
+      depth: body.depth,
+      mode: body.mode
     });
     saveGuideDetail(body.sessionId, body.itemId, result.detail);
     upsertSuggestedSkills(result.suggestedSkills);
@@ -198,7 +271,7 @@ app.post("/api/analyze/code", async (req, res, next) => {
     const localResult = analyzeLocally(body);
     const settings = getSettings();
     const result = body.deep
-      ? await getProvider(settings.provider).analyzeCode({ ...body, localResult, knownSkills: listSkills() })
+      ? await getProvider(settings.provider, [settings.currentProjectPath]).analyzeCode({ ...body, localResult, knownSkills: listSkills() })
       : localResult;
     saveCodeReview(body.relativePath, result.warnings, result.nextSteps);
     upsertSuggestedSkills(result.suggestedSkills);

@@ -1,9 +1,12 @@
 node_modules/
 dist/
 data/
+.tmp/
+.agents/
 .env
 .env.local
 .DS_Store
 *.log
 .tmp/
 .agents/
+PROJECT_CONVENTIONS.local.md

@@ -20,13 +20,18 @@ export function detailOutputShape() {
   return {
     detail: {
       itemId: "string",
+      mode: "detail|more|answer",
+      depth: "number",
       purpose: "string",
       howToUse: "string",
       techniques: ["string"],
       caution: ["string"],
       commentSkeleton: ["string"],
       tinyExample: "string",
-      practiceTasks: ["string"]
+      practiceTasks: ["string"],
+      deeperHints: ["string"],
+      completeCode: "optional string; only when mode is answer; complete runnable code aligned with this guide item and goal",
+      answerNotes: ["optional string"]
     },
     suggestedSkills: ["SkillCardInput[]"]
   };

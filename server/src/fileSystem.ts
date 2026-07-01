@@ -29,7 +29,10 @@ export async function listProjectFiles(root: string, current = "", depth = 0): P
   const entries = await fs.readdir(absolute, { withFileTypes: true });
   const nodes: FileNode[] = [];
 
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of entries.sort((a, b) => {
+    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  })) {
     if (entry.name.startsWith(".") && entry.name !== ".env.example") continue;
     const relativePath = path.join(current, entry.name).replaceAll("\\", "/");
     if (entry.isDirectory()) {
@@ -65,6 +68,54 @@ export async function writeProjectFile(root: string, relativePath: string, conte
   await fs.writeFile(filePath, content, "utf8");
 }
 
+export async function createProjectEntry(
+  root: string,
+  parentPath: string | undefined,
+  name: string,
+  type: "file" | "directory"
+): Promise<FileNode> {
+  const safeName = validateEntryName(name);
+  const parent = safeJoin(root, parentPath ?? "");
+  const parentStat = await fs.stat(parent);
+  if (!parentStat.isDirectory()) {
+    throw new Error("Vị trí tạo mới không phải thư mục");
+  }
+
+  const relativePath = path.join(parentPath ?? "", safeName).replaceAll("\\", "/");
+  const target = safeJoin(root, relativePath);
+  if (type === "directory") {
+    await fs.mkdir(target);
+    return { name: safeName, relativePath, type, children: [] };
+  }
+
+  await fs.writeFile(target, "", { encoding: "utf8", flag: "wx" });
+  return { name: safeName, relativePath, type };
+}
+
+export async function renameProjectEntry(root: string, relativePath: string, newName: string) {
+  if (!relativePath.trim()) {
+    throw new Error("Không thể đổi tên thư mục gốc");
+  }
+  const safeName = validateEntryName(newName);
+  const source = safeJoin(root, relativePath);
+  await fs.stat(source);
+
+  const parentPath = path.dirname(relativePath).replaceAll("\\", "/");
+  const nextRelativePath = path.join(parentPath === "." ? "" : parentPath, safeName).replaceAll("\\", "/");
+  const target = safeJoin(root, nextRelativePath);
+  await fs.rename(source, target);
+  return nextRelativePath;
+}
+
+export async function deleteProjectEntry(root: string, relativePath: string) {
+  if (!relativePath.trim()) {
+    throw new Error("Không thể xóa thư mục gốc");
+  }
+  const target = safeJoin(root, relativePath);
+  const stat = await fs.stat(target);
+  await fs.rm(target, { recursive: stat.isDirectory(), force: false });
+}
+
 export function buildCommentPreview(relativePath: string, code: string, guideText = ""): CommentPreview {
   const lines = code.split(/\r?\n/);
   const extension = path.extname(relativePath).toLowerCase();
@@ -96,6 +147,14 @@ export function applyCommentPreview(code: string, preview: CommentPreview) {
   const insertionIndex = Math.max(0, Math.min(preview.insertionLine - 1, lines.length));
   lines.splice(insertionIndex, 0, preview.comment);
   return lines.join("\n");
+}
+
+function validateEntryName(name: string) {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === "." || trimmed === ".." || trimmed.includes("/") || trimmed.includes("\\") || trimmed.includes("\0")) {
+    throw new Error("Tên file/thư mục không hợp lệ");
+  }
+  return trimmed;
 }
 
 function findInsertionLine(lines: string[], extension: string) {

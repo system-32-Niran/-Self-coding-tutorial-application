@@ -1,6 +1,6 @@
 import { buildCommentPreview } from "../fileSystem.js";
 import { detectStack } from "../language.js";
-import type { AiProvider, CodeReviewResult, GuideDetail, GuideItem, SkillCardInput } from "../types.js";
+import type { AiProvider, CodeReviewResult, GuideDetail, GuideDetailMode, GuideItem, SkillCardInput } from "../types.js";
 
 export class MockProvider implements AiProvider {
   async createGuide(input: Parameters<AiProvider["createGuide"]>[0]) {
@@ -96,7 +96,13 @@ export class MockProvider implements AiProvider {
   }
 
   async getGuideDetail(input: Parameters<AiProvider["getGuideDetail"]>[0]) {
-    const detail = detailForItem(input.item, input.goal);
+    const detail = applyDetailMode(
+      detailForItem(input.item, input.goal),
+      input.item,
+      input.goal,
+      input.depth ?? 1,
+      input.mode ?? "detail"
+    );
     return {
       detail,
       suggestedSkills: detail.techniques.map((name) => ({
@@ -204,6 +210,226 @@ function detailForItem(item: GuideItem, goal: string): GuideDetail {
     tinyExample: "// Viết comment mục tiêu nhỏ\n// Sau đó triển khai 3-5 dòng và kiểm tra ngay.",
     practiceTasks: ["Viết phiên bản nhỏ nhất của phần này.", "Tự tạo 2 case đúng và 1 case lỗi để kiểm tra."]
   };
+}
+
+function applyDetailMode(
+  detail: GuideDetail,
+  item: GuideItem,
+  goal: string,
+  depth: number,
+  mode: GuideDetailMode
+): GuideDetail {
+  const deeperHints = [
+    "Viết comment mục tiêu trước, sau đó mới viết cú pháp thật.",
+    "Tự kiểm tra phần dữ liệu vào, dữ liệu ra và điều kiện lỗi trước khi mở rộng.",
+    "Sau mỗi đoạn code nhỏ, chạy thử hoặc tự trace bằng 1 ví dụ cụ thể.",
+    "Nếu bí cú pháp, viết pseudo-code bằng tiếng Việt rồi đổi từng dòng sang code."
+  ].slice(0, Math.max(2, Math.min(4, depth + 1)));
+
+  const nextDetail: GuideDetail = {
+    ...detail,
+    mode,
+    depth,
+    deeperHints,
+    tinyExample:
+      mode === "more"
+        ? `${detail.tinyExample}\n\n// Mở rộng ví dụ:\n// 1. Chuẩn bị dữ liệu mẫu nhỏ\n// 2. Gọi hàm/class vừa viết\n// 3. In kết quả để tự kiểm tra`
+        : detail.tinyExample
+  };
+
+  if (mode === "answer") {
+    nextDetail.completeCode = completeAnswerFor(item, goal);
+    nextDetail.answerNotes = [
+      "Đây là đáp án tham khảo hoàn chỉnh cho lúc bạn đã muốn xem lời giải.",
+      "Hãy so sánh từng phần với comment skeleton để hiểu vì sao code được chia như vậy."
+    ];
+  }
+
+  return nextDetail;
+}
+
+function completeAnswerFor(item: GuideItem, goal: string) {
+  const text = `${goal} ${item.title}`.toLowerCase();
+  if (text.includes("java") || text.includes("oop") || text.includes("student") || text.includes("sinh viên")) {
+    return `import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+public class StudentApp {
+    public static void main(String[] args) {
+        StudentManager manager = new StudentManager();
+        manager.addStudent(new Student("An", "S01", "Aa123456", 8.2));
+        manager.addStudent(new Student("Binh", "S02", "Bb123456", 9.1));
+        manager.addStudent(new Student("An", "S03", "Cc123456", 7.4));
+
+        System.out.println("Password S01 hợp lệ: " + manager.getStudents().get(0).isPasswordValid());
+        System.out.println("Sinh viên trùng tên: " + manager.findDuplicateNames());
+        System.out.println("Điểm cao nhất: " + manager.findHighestAverage());
+        System.out.println("Điểm thấp nhất: " + manager.findLowestAverage());
+        System.out.println("Sắp xếp giảm dần: " + manager.sortByAverageDescending());
+    }
+}
+
+class Student {
+    private String name;
+    private String studentId;
+    private String password;
+    private double averageScore;
+
+    public Student(String name, String studentId, String password, double averageScore) {
+        this.name = name;
+        this.studentId = studentId;
+        this.password = password;
+        setAverageScore(averageScore);
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getStudentId() {
+        return studentId;
+    }
+
+    public double getAverageScore() {
+        return averageScore;
+    }
+
+    public void setAverageScore(double averageScore) {
+        if (averageScore < 0 || averageScore > 10) {
+            throw new IllegalArgumentException("Điểm trung bình phải từ 0 đến 10");
+        }
+        this.averageScore = averageScore;
+    }
+
+    public boolean isPasswordValid() {
+        return password != null
+            && password.length() >= 8
+            && password.matches(".*[A-Z].*")
+            && password.matches(".*[a-z].*")
+            && password.matches(".*\\\\d.*");
+    }
+
+    @Override
+    public String toString() {
+        return name + " (" + studentId + ") - " + averageScore;
+    }
+}
+
+class StudentManager {
+    private final List<Student> students = new ArrayList<>();
+
+    public void addStudent(Student student) {
+        students.add(student);
+    }
+
+    public List<Student> getStudents() {
+        return students;
+    }
+
+    public List<String> findDuplicateNames() {
+        List<String> duplicateNames = new ArrayList<>();
+        for (int i = 0; i < students.size(); i++) {
+            String name = students.get(i).getName();
+            boolean seenBefore = false;
+            boolean duplicated = false;
+            for (int j = 0; j < students.size(); j++) {
+                if (students.get(j).getName().equalsIgnoreCase(name)) {
+                    if (j < i) seenBefore = true;
+                    if (j != i) duplicated = true;
+                }
+            }
+            if (duplicated && !seenBefore) {
+                duplicateNames.add(name);
+            }
+        }
+        return duplicateNames;
+    }
+
+    public Student findHighestAverage() {
+        return students.stream().max(Comparator.comparingDouble(Student::getAverageScore)).orElse(null);
+    }
+
+    public Student findLowestAverage() {
+        return students.stream().min(Comparator.comparingDouble(Student::getAverageScore)).orElse(null);
+    }
+
+    public List<Student> sortByAverageDescending() {
+        return students.stream()
+            .sorted(Comparator.comparingDouble(Student::getAverageScore).reversed())
+            .toList();
+    }
+}`;
+  }
+
+  if (text.includes("calculator") || text.includes("máy tính")) {
+    return `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Calculator</title>
+    <style>
+      body { font-family: Arial, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+      .calculator { width: 260px; display: grid; gap: 10px; }
+      input { padding: 14px; font-size: 24px; text-align: right; }
+      .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+      button { padding: 14px; font-size: 18px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main class="calculator">
+      <input id="display" value="0" readonly />
+      <section class="keys">
+        <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button><button data-key="/">/</button>
+        <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button><button data-key="*">*</button>
+        <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button><button data-key="-">-</button>
+        <button data-key="0">0</button><button data-key=".">.</button><button id="equals">=</button><button data-key="+">+</button>
+        <button id="clear">C</button>
+      </section>
+    </main>
+    <script>
+      const display = document.querySelector("#display");
+      let expression = "";
+
+      document.querySelectorAll("[data-key]").forEach((button) => {
+        button.addEventListener("click", () => {
+          expression += button.dataset.key;
+          display.value = expression;
+        });
+      });
+
+      document.querySelector("#clear").addEventListener("click", () => {
+        expression = "";
+        display.value = "0";
+      });
+
+      document.querySelector("#equals").addEventListener("click", () => {
+        try {
+          display.value = String(Function('"use strict"; return (' + expression + ")")());
+          expression = display.value;
+        } catch {
+          display.value = "Lỗi";
+          expression = "";
+        }
+      });
+    </script>
+  </body>
+</html>`;
+  }
+
+  return `// Đáp án tham khảo tối giản cho mục: ${item.title}
+// 1. Viết dữ liệu mẫu nhỏ.
+// 2. Viết hàm xử lý chính.
+// 3. In kết quả để kiểm tra.
+
+function main() {
+  const input = ["bước 1", "bước 2", "bước 3"];
+  const result = input.map((step, index) => \`\${index + 1}. \${step}\`);
+  console.log(result.join("\\n"));
+}
+
+main();`;
 }
 
 function javaSkills(): SkillCardInput[] {

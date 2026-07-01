@@ -3,6 +3,7 @@ import type {
   CodeReviewResult,
   CommentPreview,
   FileNode,
+  GuideDetailMode,
   GuideDetail,
   GuideSession,
   Skill
@@ -47,15 +48,38 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ relativePath, content })
     }),
+  createEntry: (payload: { parentPath?: string; name: string; type: "file" | "directory" }) =>
+    request<{ ok: true; entry: FileNode }>("/api/files/create", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  renameEntry: (payload: { relativePath: string; newName: string }) =>
+    request<{ ok: true; relativePath: string }>("/api/files/rename", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteEntry: (relativePath: string) =>
+    request<{ ok: true }>("/api/files/delete", {
+      method: "POST",
+      body: JSON.stringify({ relativePath })
+    }),
   createGuide: (goal: string, currentFile?: string, currentCode?: string) =>
     request<GuideSession>("/api/guides/create", {
       method: "POST",
       body: JSON.stringify({ goal, currentFile, currentCode })
     }),
-  getGuideDetail: (sessionId: number, itemId: string, goal: string, currentCode?: string) =>
+  listGuideSessions: () => request<{ sessions: GuideSession[] }>("/api/guides/sessions"),
+  getGuideSession: (sessionId: number) => request<GuideSession>(`/api/guides/sessions/${sessionId}`),
+  getGuideDetail: (
+    sessionId: number,
+    itemId: string,
+    goal: string,
+    currentCode?: string,
+    options?: { depth?: number; mode?: GuideDetailMode }
+  ) =>
     request<GuideDetail>("/api/guides/detail", {
       method: "POST",
-      body: JSON.stringify({ sessionId, itemId, goal, currentCode })
+      body: JSON.stringify({ sessionId, itemId, goal, currentCode, ...options })
     }),
   analyzeCode: (payload: {
     relativePath?: string;

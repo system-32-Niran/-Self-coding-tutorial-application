@@ -1,45 +1,58 @@
 # Self Code Guide
 
-Web app local giup ban tu hoc code theo tung tang: tao outline tong quat truoc, mo chi tiet khi can, kiem tra code, luu ky thuat da biet/chua biet, va chen comment huong dan vao file sau khi ban xac nhan.
+Ứng dụng web local giúp người dùng tự học code theo kiểu từng tầng: outline tổng quát trước, mở chi tiết khi cần, kiểm tra code, lưu kỹ thuật đã biết/chưa biết và chèn comment hướng dẫn vào file sau khi xác nhận.
 
-## Chay app
-
-Neu may chua co `pnpm` global, dung script co san:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\run-dev.ps1
-```
-
-Neu da co Node.js va pnpm global:
+## Chạy app
 
 ```bash
 pnpm install
 pnpm dev
 ```
+Bạn không cần chạy pnpm install nữa nếu đang dùng đúng project này. Hãy chạy app bằng lệnh này trong PowerShell:
 
-Frontend chay o `http://127.0.0.1:5173`, backend chay o `http://127.0.0.1:8787`.
+powershell -ExecutionPolicy Bypass -File .\scripts\run-dev.ps1
 
-## AI providers
+(cách tắt app chạy ngầm: powershell -ExecutionPolicy Bypass -File .\scripts\stop-dev.ps1)
 
-App ho tro cac provider:
+Sau đó mở:
 
-- `mock`: chay khong can API key.
-- `openai`: set `OPENAI_API_KEY` va tuy chon `OPENAI_MODEL`.
-- `claude`: set `CLAUDE_API_KEY` va tuy chon `CLAUDE_MODEL`.
-- `gemini`: set `GEMINI_API_KEY` va tuy chon `GEMINI_MODEL`.
+http://127.0.0.1:5173
 
-API key chi nam o backend local trong file `.env`, khong gui len React frontend.
+Nếu vẫn lỗi, dùng cách đầy đủ hơn:
 
-## Tinh nang v1
+$env:PATH="C:\Users\Ninh\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin;$env:PATH"
+$env:TEMP="$PWD\.tmp"
+$env:TMP="$PWD\.tmp"
+& "C:\Users\Ninh\.cache\codex-runtimes\codex-primary-runtime\dependencies\bin\pnpm.cmd" dev
 
-- Mo folder project that bang duong dan local.
-- Doc cay file, mo file, sua code trong Monaco Editor va luu file.
-- Tao huong dan tong quat cho web/app/game/bai tap.
-- Bam tung muc de mo huong dan chi tiet: muc dich, cach lam, ky thuat, loi thuong gap, vi du nho, bai luyen.
-- Phan tich code bang rule local va co the kiem tra sau bang provider AI.
-- Luu ky thuat nguoi dung da biet, dang hoc hoac chua biet trong SQLite.
-- Preview comment huong dan truoc khi chen vao file.
+Muốn sau này gõ được pnpm bình thường thì bạn cần cài Node.js và pnpm global:
 
-## Nguyen tac AI
+winget install OpenJS.NodeJS.LTS
+corepack enable
+corepack prepare pnpm@latest --activate
 
-AI phai uu tien day ban tu code. Voi bai Java/OOP, huong dan bat dau bang comment nhu `Khai bao lop`, `Khai bao thuoc tinh`, `Ham khoi tao Constructor`, `Getter`, `Setter`, khong viet thang dap an hoan chinh o tang tong quat.
+
+
+Frontend chạy ở `http://127.0.0.1:5173`, backend chạy ở `http://127.0.0.1:8787`.
+
+Nếu dùng OpenAI thật, tạo file `.env` từ `.env.example` và điền `OPENAI_API_KEY`. Nếu không có key, app vẫn chạy bằng `mock` provider.
+
+## Tính năng v1
+
+- Mở folder project thật bằng đường dẫn local: nhập path rồi bấm Enter hoặc nút `Enter path`.
+- Nút folder mở dialog chọn folder của browser. Do giới hạn bảo mật của browser, dialog này không trả đường dẫn tuyệt đối; muốn backend đọc/sửa file local thì vẫn cần nhập hoặc paste path.
+- Project Explorer hiển thị dạng cây thư mục giống VS Code, có mở/đóng folder con, tạo file, tạo folder, đổi tên và xóa entry trong project đang mở.
+- Đọc cây file, mở file, chỉnh code trong Monaco Editor và lưu file.
+- Tạo hướng dẫn tổng quát cho web/app/game/bài tập.
+- Lưu lịch sử phiên hướng dẫn trong SQLite để mở lại khi đang làm dở.
+- Bấm từng mục để mở hướng dẫn chi tiết: mục đích, cách làm, kỹ thuật, lỗi thường gặp, ví dụ nhỏ, bài luyện.
+- Có nút gợi ý sâu hơn theo nhiều cấp và nút đáp án để xem code hoàn chỉnh khi người dùng chủ động yêu cầu.
+- Phân tích code bằng rule local và có thể kiểm tra sâu bằng AI provider.
+- Lưu kỹ thuật người dùng đã biết, đang học hoặc chưa biết trong SQLite; có tìm kiếm, bộ lọc mặc định `Chưa biết`, và màn hình chi tiết kỹ thuật.
+- Có profile drawer để xem thống kê kỹ thuật và ôn lại các kỹ thuật đã học.
+- Có nút đóng/mở các panel Project, Guide, Editor, Learning và Chi tiết để giảm rối màn hình.
+- Preview comment hướng dẫn trước khi chèn vào file.
+
+## Nguyên tắc AI
+
+AI phải ưu tiên dạy người dùng tự code. Với bài Java/OOP, hướng dẫn bắt đầu bằng comment như `Khai báo lớp`, `Khai báo thuộc tính`, `Hàm khởi tạo Constructor`, `Getter`, `Setter`, không viết thẳng đáp án hoàn chỉnh ở tầng tổng quát.
