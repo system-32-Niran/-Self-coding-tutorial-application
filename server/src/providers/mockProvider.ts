@@ -4,7 +4,15 @@ import type { AiProvider, CodeReviewResult, GuideDetail, GuideDetailMode, GuideI
 
 export class MockProvider implements AiProvider {
   async createGuide(input: Parameters<AiProvider["createGuide"]>[0]) {
-    const stack = detectStack(input.goal, input.currentFile, input.currentCode);
+    const projectText = [
+      input.currentCode,
+      ...(input.projectContext?.fileTree ?? []),
+      ...(input.projectContext?.files.map((file) => `${file.relativePath}\n${file.contentSample}`) ?? [])
+    ].join("\n");
+    const stack = Array.from(new Set([
+      ...detectStack(input.goal, input.currentFile, [input.currentCode, projectText].filter(Boolean).join("\n")),
+      ...stackFromProjectContext(input.projectContext?.fileTree ?? [])
+    ]));
     const isJava = stack.includes("Java") || stack.includes("OOP");
     const items: GuideItem[] = isJava
       ? [
@@ -91,7 +99,7 @@ export class MockProvider implements AiProvider {
       goal: input.goal,
       detectedStack: stack,
       items,
-      suggestedSkills: isJava ? javaSkills() : genericSkills()
+      suggestedSkills: mergeSkills(isJava ? javaSkills() : genericSkills(), projectSkills(input.projectContext?.fileTree ?? [], projectText))
     };
   }
 
@@ -467,4 +475,96 @@ function genericSkills(): SkillCardInput[] {
       practice: "Chia một todo app thành 5 bước nhỏ."
     }
   ];
+}
+
+function mergeSkills(...groups: SkillCardInput[][]) {
+  const byName = new Map<string, SkillCardInput>();
+  for (const skill of groups.flat()) {
+    if (!byName.has(skill.name.toLowerCase())) byName.set(skill.name.toLowerCase(), skill);
+  }
+  return [...byName.values()];
+}
+
+function stackFromProjectContext(fileTree: string[]) {
+  const joined = fileTree.join("\n").toLowerCase();
+  const stack: string[] = [];
+  if (joined.includes(".java")) stack.push("Java", "OOP");
+  if (joined.includes("package.json")) stack.push("Node.js");
+  if (joined.includes(".tsx") || joined.includes(".jsx")) stack.push("React");
+  if (joined.includes(".ts") || joined.includes(".tsx")) stack.push("TypeScript");
+  if (joined.includes(".py")) stack.push("Python");
+  if (joined.includes(".html")) stack.push("HTML");
+  if (joined.includes(".css")) stack.push("CSS");
+  return stack;
+}
+
+function projectSkills(fileTree: string[], projectText: string): SkillCardInput[] {
+  const text = `${fileTree.join("\n")}\n${projectText}`.toLowerCase();
+  const skills: SkillCardInput[] = [];
+
+  if (text.includes("react") || text.includes(".tsx") || text.includes(".jsx")) {
+    skills.push({
+      name: "React Component",
+      category: "Frontend",
+      definition: "Component là khối UI có state, props và hành vi riêng trong React.",
+      usage: "Dùng để chia giao diện thành các phần nhỏ như panel, form, danh sách, toolbar.",
+      example: "function GuidePanel({ items }) { return <section>{items.length}</section>; }",
+      pitfalls: "Đừng để một component chứa quá nhiều state không liên quan; tách khi UI bắt đầu khó đọc.",
+      practice: "Tách một form nhập liệu thành component riêng và truyền dữ liệu bằng props."
+    });
+  }
+
+  if (text.includes("usestate") || text.includes("useeffect")) {
+    skills.push({
+      name: "React Hooks",
+      category: "Frontend",
+      definition: "Hooks giúp component React quản lý state, side effect và vòng đời logic.",
+      usage: "Dùng useState cho dữ liệu UI, useEffect cho tác vụ phụ như load API hoặc debounce.",
+      example: "const [query, setQuery] = useState(\"\");",
+      pitfalls: "Thiếu dependency trong useEffect dễ gây dữ liệu cũ; thừa dependency dễ gọi API nhiều lần.",
+      practice: "Viết ô tìm kiếm dùng useState và lọc danh sách theo query."
+    });
+  }
+
+  if (text.includes("express") || text.includes("app.get") || text.includes("app.post")) {
+    skills.push({
+      name: "Express Route",
+      category: "Backend",
+      definition: "Route Express định nghĩa endpoint HTTP để frontend gọi vào backend.",
+      usage: "Dùng cho API đọc/ghi dữ liệu, validate input, gọi provider AI hoặc thao tác file an toàn.",
+      example: "app.post('/api/items', (req, res) => res.json({ ok: true }));",
+      pitfalls: "Không tin dữ liệu từ client; luôn validate input và xử lý lỗi rõ ràng.",
+      practice: "Tạo route GET trả danh sách mẫu và POST thêm một item mới."
+    });
+  }
+
+  if (text.includes("z.object") || text.includes("zod")) {
+    skills.push({
+      name: "Zod Validation",
+      category: "Backend",
+      definition: "Zod dùng để kiểm tra và parse dữ liệu đầu vào theo schema TypeScript-friendly.",
+      usage: "Dùng ở API endpoint để chặn dữ liệu thiếu trường, sai kiểu hoặc vượt giới hạn.",
+      example: "const body = z.object({ title: z.string().min(1) }).parse(req.body);",
+      pitfalls: "Đừng parse dữ liệu sau khi đã dùng nó; validate ngay đầu endpoint.",
+      practice: "Viết schema cho form tạo task gồm title, priority và done."
+    });
+  }
+
+  if (text.includes("sqlite") || text.includes("database")) {
+    skills.push({
+      name: "SQLite Local Storage",
+      category: "Data",
+      definition: "SQLite là database file local phù hợp cho app cá nhân không cần server cloud.",
+      usage: "Dùng để lưu project, phiên hướng dẫn, kỹ thuật đã học và lịch sử phân tích.",
+      example: "CREATE TABLE IF NOT EXISTS skills (id INTEGER PRIMARY KEY, name TEXT);",
+      pitfalls: "Cần migration khi thêm cột mới để database cũ vẫn chạy được.",
+      practice: "Tạo bảng notes và viết hàm thêm, sửa, xóa note."
+    });
+  }
+
+  if (text.includes("class ") || text.includes(".java")) {
+    skills.push(...javaSkills());
+  }
+
+  return skills;
 }

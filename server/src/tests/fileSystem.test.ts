@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   buildCommentPreview,
+  collectProjectContext,
   createProjectEntry,
   deleteProjectEntry,
   renameProjectEntry,
@@ -14,6 +15,22 @@ import {
 test("safeJoin rejects paths outside root", () => {
   const root = path.resolve("demo-root");
   assert.throws(() => safeJoin(root, "../secret.txt"), /ngoài project/);
+});
+
+test("project context samples code files and excludes env secrets", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "self-code-guide-context-"));
+  try {
+    await fs.mkdir(path.join(root, "src"));
+    await fs.writeFile(path.join(root, "src", "App.tsx"), "import React, { useState } from 'react';\nexport function App() { return null; }\n", "utf8");
+    await fs.writeFile(path.join(root, ".env"), "GEMINI_API_KEY=secret\n", "utf8");
+
+    const context = await collectProjectContext(root);
+    assert.equal(context.files.some((file) => file.relativePath === "src/App.tsx"), true);
+    assert.equal(context.fileTree.includes(".env"), false);
+    assert.equal(context.files.some((file) => file.contentSample.includes("secret")), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test("comment preview creates Java guidance before class", () => {

@@ -1,12 +1,16 @@
 import cors from "cors";
 import express from "express";
 import { z } from "zod";
+import { buildExternalGuidePrompt, parseExternalGuideResponse } from "./externalBridge.js";
 import {
+  deleteGuideSession,
   getGuideItem,
   getGuideSession,
+  getSavedGuideDetail,
   getSettings,
   insertGuideSession,
   listGuideSessions,
+  renameGuideSession,
   listSkills,
   saveCodeReview,
   saveGuideDetail,
@@ -19,6 +23,7 @@ import { loadRuntimeEnv, providerKeyStatus } from "./env.js";
 import {
   applyCommentPreview,
   buildCommentPreview,
+  collectProjectContext,
   createProjectEntry,
   deleteProjectEntry,
   ensureDirectory,
@@ -206,6 +211,26 @@ app.get("/api/guides/sessions/:id", (req, res, next) => {
   }
 });
 
+app.patch("/api/guides/sessions/:id", (req, res, next) => {
+  try {
+    const sessionId = z.coerce.number().int().positive().parse(req.params.id);
+    const { title } = z.object({ title: z.string().min(1).max(120) }).parse(req.body);
+    res.json(renameGuideSession(sessionId, title));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/guides/sessions/:id", (req, res, next) => {
+  try {
+    const sessionId = z.coerce.number().int().positive().parse(req.params.id);
+    deleteGuideSession(sessionId);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/guides/create", async (req, res, next) => {
   try {
     const body = z
@@ -217,10 +242,48 @@ app.post("/api/guides/create", async (req, res, next) => {
       .parse(req.body);
     const settings = getSettings();
     const provider = getProvider(settings.provider, [settings.currentProjectPath]);
-    const result = await provider.createGuide({ ...body, knownSkills: listSkills() });
-    const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items);
+    const projectContext = settings.currentProjectPath ? await collectProjectContext(settings.currentProjectPath).catch(() => undefined) : undefined;
+    const result = await provider.createGuide({ ...body, projectContext, knownSkills: listSkills() });
+    const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items, result.title);
     upsertSuggestedSkills(result.suggestedSkills);
-    res.json({ id: sessionId, goal: result.goal, detectedStack: result.detectedStack, items: result.items });
+    const session = getGuideSession(sessionId);
+    res.json(session ?? { id: sessionId, title: result.goal, goal: result.goal, detectedStack: result.detectedStack, items: result.items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/bridge/guide-prompt", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        target: z.enum(["codex", "claude", "antigravity", "chatgpt", "gemini"]),
+        goal: z.string().min(1),
+        currentFile: z.string().optional(),
+        currentCode: z.string().optional()
+      })
+      .parse(req.body);
+    const settings = getSettings();
+    const projectContext = settings.currentProjectPath ? await collectProjectContext(settings.currentProjectPath).catch(() => undefined) : undefined;
+    const prompt = buildExternalGuidePrompt({
+      ...body,
+      projectContext,
+      knownSkills: listSkills()
+    });
+    res.json({ prompt });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/bridge/import-guide", (req, res, next) => {
+  try {
+    const { responseText } = z.object({ responseText: z.string().min(1) }).parse(req.body);
+    const result = parseExternalGuideResponse(responseText);
+    const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items, result.title);
+    upsertSuggestedSkills(result.suggestedSkills);
+    const session = getGuideSession(sessionId);
+    res.json(session ?? { id: sessionId, title: result.title ?? result.goal, goal: result.goal, detectedStack: result.detectedStack, items: result.items });
   } catch (error) {
     next(error);
   }
@@ -240,6 +303,13 @@ app.post("/api/guides/detail", async (req, res, next) => {
       .parse(req.body);
     const item = getGuideItem(body.sessionId, body.itemId);
     if (!item) throw new Error("Không tìm thấy guide item");
+    const mode = body.mode ?? "detail";
+    const depth = body.depth ?? 1;
+    const savedDetail = getSavedGuideDetail(body.sessionId, body.itemId, mode, depth);
+    if (savedDetail) {
+      res.json(savedDetail);
+      return;
+    }
     const settings = getSettings();
     const provider = getProvider(settings.provider, [settings.currentProjectPath]);
     const result = await provider.getGuideDetail({
@@ -247,10 +317,10 @@ app.post("/api/guides/detail", async (req, res, next) => {
       item,
       currentCode: body.currentCode,
       knownSkills: listSkills(),
-      depth: body.depth,
-      mode: body.mode
+      depth,
+      mode
     });
-    saveGuideDetail(body.sessionId, body.itemId, result.detail);
+    saveGuideDetail(body.sessionId, body.itemId, result.detail, mode, depth);
     upsertSuggestedSkills(result.suggestedSkills);
     res.json(result.detail);
   } catch (error) {

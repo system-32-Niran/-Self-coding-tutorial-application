@@ -44,7 +44,11 @@ Nếu dùng OpenAI thật, tạo file `.env` từ `.env.example` và điền `OP
 - Project Explorer hiển thị dạng cây thư mục giống VS Code, có mở/đóng folder con, tạo file, tạo folder, đổi tên và xóa entry trong project đang mở.
 - Đọc cây file, mở file, chỉnh code trong Monaco Editor và lưu file.
 - Tạo hướng dẫn tổng quát cho web/app/game/bài tập.
-- Lưu lịch sử phiên hướng dẫn trong SQLite để mở lại khi đang làm dở.
+- Khi tạo hướng dẫn, backend gửi thêm cây file và mẫu code trong project cho AI để AI phát hiện kỹ thuật/framework/cấu trúc liên quan và thêm vào hồ sơ kỹ thuật.
+- Manual Bridge: tạo prompt chuẩn để dùng với Codex, Claude, Antigravity, ChatGPT hoặc Gemini web mà không cần nhập API key vào app; dán JSON trả về để app lưu guide/session/skills như bình thường.
+- Lưu lịch sử phiên hướng dẫn trong SQLite để mở lại khi đang làm dở; có thể đổi tên hoặc xóa phiên.
+- Lưu cả nội dung chi tiết đã mở theo từng mục/mức (`detail`, `more`, `answer`) để đổi phiên hoặc mở lại không phải gọi AI lại.
+- Guide Panel hiển thị lịch sử phiên dạng dropdown: bấm một phiên để mở các mục hướng dẫn bên trong.
 - Bấm từng mục để mở hướng dẫn chi tiết: mục đích, cách làm, kỹ thuật, lỗi thường gặp, ví dụ nhỏ, bài luyện.
 - Có nút gợi ý sâu hơn theo nhiều cấp và nút đáp án để xem code hoàn chỉnh khi người dùng chủ động yêu cầu.
 - Phân tích code bằng rule local và có thể kiểm tra sâu bằng AI provider.

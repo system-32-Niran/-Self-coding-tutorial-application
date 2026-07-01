@@ -377,27 +377,73 @@ select {
   font-size: 13px;
 }
 
-.guide-history {
-  max-height: 116px;
-  overflow: auto;
+.bridge-box {
   display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.bridge-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.bridge-response {
+  min-height: 74px;
+  resize: vertical;
+  padding: 9px;
+}
+
+.bridge-prompt-preview {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.bridge-prompt-preview summary {
+  cursor: pointer;
+}
+
+.bridge-prompt-preview textarea {
+  width: 100%;
+  min-height: 140px;
+  margin-top: 8px;
+  padding: 9px;
+  resize: vertical;
+}
+
+.guide-history {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
-.history-item {
+.history-item,
+.session-card {
   width: 100%;
-  display: grid;
-  gap: 3px;
-  padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--ink);
   background: #fff;
+}
+
+.history-item {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
   text-align: left;
 }
 
 .history-item.active,
-.history-item:hover {
+.history-item:hover,
+.session-card.active {
   border-color: #b8d8d2;
   background: #edf7f4;
 }
@@ -408,6 +454,67 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  padding: 8px;
+}
+
+.session-main {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  text-align: left;
+}
+
+.session-main span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.session-main strong,
+.session-main small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.session-actions button {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+}
+
+.session-dropdown {
+  display: grid;
+  gap: 6px;
+  padding: 0 8px 8px 26px;
+}
+
+.session-dropdown .guide-item {
+  background: #fff;
 }
 
 .editor-panel {
@@ -607,6 +714,18 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.learning-note {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #b8ccef;
+  border-radius: 8px;
+  background: #f0f5ff;
+}
+
+.learning-note p {
+  margin: 6px 0 0;
 }
 
 .detail-content h2,

@@ -1,6 +1,7 @@
 export type ProviderMode = "mock" | "openai" | "claude" | "gemini";
 export type SkillStatus = "known" | "learning" | "unknown";
 export type GuideDetailMode = "detail" | "more" | "answer";
+export type BridgeTarget = "codex" | "claude" | "antigravity" | "chatgpt" | "gemini";
 
 export interface AppSettings {
   provider: ProviderMode;
@@ -23,10 +24,25 @@ export interface GuideItem {
 
 export interface GuideSession {
   id: number;
+  title?: string;
   goal: string;
   detectedStack: string[];
   items: GuideItem[];
+  details?: Record<string, GuideDetail>;
   createdAt?: string;
+}
+
+export interface ProjectContextFile {
+  relativePath: string;
+  language: string;
+  contentSample: string;
+}
+
+export interface ProjectContext {
+  rootName: string;
+  files: ProjectContextFile[];
+  fileTree: string[];
+  truncated: boolean;
 }
 
 export interface GuideDetail {
@@ -94,6 +110,7 @@ export interface AiProvider {
     goal: string;
     currentFile?: string;
     currentCode?: string;
+    projectContext?: ProjectContext;
     knownSkills: Skill[];
   }): Promise<Omit<GuideSession, "id"> & { suggestedSkills: SkillCardInput[] }>;
   getGuideDetail(input: {

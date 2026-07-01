@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clipboard,
   FileCode2,
   FilePlus2,
   Folder,
@@ -22,6 +23,7 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  Upload,
   User,
   X
 } from "lucide-react";
@@ -30,6 +32,7 @@ import type { CSSProperties, MouseEvent } from "react";
 import { api } from "./api";
 import type {
   AppSettings,
+  BridgeTarget,
   CodeReviewResult,
   CommentPreview,
   FileNode,
@@ -102,8 +105,12 @@ export default function App() {
   const [code, setCode] = useState("");
   const [savedCode, setSavedCode] = useState("");
   const [goal, setGoal] = useState("");
+  const [bridgeTarget, setBridgeTarget] = useState<BridgeTarget>("codex");
+  const [bridgePrompt, setBridgePrompt] = useState("");
+  const [bridgeResponse, setBridgeResponse] = useState("");
   const [guide, setGuide] = useState<GuideSession | null>(null);
   const [guideSessions, setGuideSessions] = useState<GuideSession[]>([]);
+  const [expandedSessionId, setExpandedSessionId] = useState<number | null>(null);
   const [selectedGuideItem, setSelectedGuideItem] = useState<GuideItem | null>(null);
   const [detailCache, setDetailCache] = useState<Record<string, GuideDetail>>({});
   const [activeDetailKey, setActiveDetailKey] = useState("");
@@ -127,6 +134,7 @@ export default function App() {
 
   const autoTimer = useRef<number | null>(null);
   const folderDialogRef = useRef<HTMLInputElement | null>(null);
+  const detailPanelRef = useRef<HTMLElement | null>(null);
 
   const hasUnsavedChanges = selectedFile.length > 0 && code !== savedCode;
   const selectedDetail = activeDetailKey ? detailCache[activeDetailKey] : undefined;
@@ -181,6 +189,12 @@ export default function App() {
       if (autoTimer.current) window.clearTimeout(autoTimer.current);
     };
   }, [code, selectedFile, settings.autoCheck, settings.autoCheckDelayMs]);
+
+  useEffect(() => {
+    if (detailView === "skill" && selectedSkill && visiblePanels.detail) {
+      detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [detailView, selectedSkill, visiblePanels.detail]);
 
   async function bootstrap() {
     try {
@@ -362,8 +376,9 @@ export default function App() {
     try {
       const nextGuide = await api.createGuide(goal.trim(), selectedFile, code);
       setGuide(nextGuide);
+      setExpandedSessionId(nextGuide.id);
       setSelectedGuideItem(nextGuide.items[0] ?? null);
-      setDetailCache({});
+      setDetailCache(nextGuide.details ?? {});
       setActiveDetailKey("");
       setDetailView("guide");
       setMessage("Đã tạo hướng dẫn tổng quát");
@@ -375,19 +390,110 @@ export default function App() {
     }
   }
 
+  async function copyBridgePrompt() {
+    if (!goal.trim()) return;
+    setBusy("bridge-prompt");
+    try {
+      const response = await api.createBridgeGuidePrompt({
+        target: bridgeTarget,
+        goal: goal.trim(),
+        currentFile: selectedFile,
+        currentCode: code
+      });
+      setBridgePrompt(response.prompt);
+      try {
+        await navigator.clipboard.writeText(response.prompt);
+        setMessage("Đã copy prompt cho AI ngoài");
+      } catch {
+        setMessage("Đã tạo prompt, hãy mở phần Prompt đã tạo để copy thủ công");
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Không thể tạo prompt bridge");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function importBridgeGuide() {
+    if (!bridgeResponse.trim()) return;
+    setBusy("bridge-import");
+    try {
+      const nextGuide = await api.importBridgeGuide(bridgeResponse.trim());
+      setGuide(nextGuide);
+      setExpandedSessionId(nextGuide.id);
+      setGoal(nextGuide.goal);
+      setSelectedGuideItem(nextGuide.items[0] ?? null);
+      setDetailCache(nextGuide.details ?? {});
+      setActiveDetailKey("");
+      setDetailView("guide");
+      setBridgeResponse("");
+      setMessage("Đã import hướng dẫn từ AI ngoài");
+      await Promise.all([refreshSkills(), refreshGuideSessions()]);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Không thể import kết quả bridge");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function loadGuideSession(sessionId: number) {
+    if (expandedSessionId === sessionId && guide?.id === sessionId) {
+      setExpandedSessionId(null);
+      return;
+    }
     setBusy(`session:${sessionId}`);
     try {
       const session = await api.getGuideSession(sessionId);
       setGuide(session);
+      setExpandedSessionId(session.id);
       setGoal(session.goal);
       setSelectedGuideItem(session.items[0] ?? null);
-      setDetailCache({});
+      setDetailCache(session.details ?? {});
       setActiveDetailKey("");
       setDetailView("guide");
       setMessage("Đã mở lại phiên hướng dẫn");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Không thể mở phiên hướng dẫn");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function renameGuideSession(session: GuideSession, event: MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    const title = window.prompt("Tên phiên mới", session.title ?? session.goal);
+    if (!title?.trim()) return;
+    setBusy(`rename-session:${session.id}`);
+    try {
+      const updated = await api.renameGuideSession(session.id, title.trim());
+      setGuideSessions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      if (guide?.id === updated.id) setGuide(updated);
+      setMessage("Đã đổi tên phiên");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Không thể đổi tên phiên");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function deleteGuideSession(session: GuideSession, event: MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    const confirmed = window.confirm(`Xóa phiên "${session.title ?? session.goal}"?`);
+    if (!confirmed) return;
+    setBusy(`delete-session:${session.id}`);
+    try {
+      await api.deleteGuideSession(session.id);
+      setGuideSessions((current) => current.filter((item) => item.id !== session.id));
+      if (guide?.id === session.id) {
+        setGuide(null);
+        setExpandedSessionId(null);
+        setSelectedGuideItem(null);
+        setDetailCache({});
+        setActiveDetailKey("");
+      }
+      setMessage("Đã xóa phiên");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Không thể xóa phiên");
     } finally {
       setBusy("");
     }
@@ -409,6 +515,17 @@ export default function App() {
     try {
       const detail = await api.getGuideDetail(guide.id, item.id, guide.goal, code, { mode, depth });
       setDetailCache((current) => ({ ...current, [key]: detail }));
+      setGuide((current) =>
+        current?.id === guide.id
+          ? {
+              ...current,
+              details: {
+                ...(current.details ?? {}),
+                [key]: detail
+              }
+            }
+          : current
+      );
       setActiveDetailKey(key);
       await refreshSkills();
     } catch (error) {
@@ -461,6 +578,7 @@ export default function App() {
       });
       setSelectedSkill(response.skill);
       setDetailView("skill");
+      setVisiblePanels((current) => ({ ...current, detail: true }));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Không thể thêm kỹ năng");
     }
@@ -469,6 +587,7 @@ export default function App() {
   function openSkill(skill: Skill) {
     setSelectedSkill(skill);
     setDetailView("skill");
+    setVisiblePanels((current) => ({ ...current, detail: true }));
   }
 
   async function createCommentPreview() {
@@ -641,6 +760,38 @@ export default function App() {
               Tạo hướng dẫn
             </button>
 
+            <div className="bridge-box">
+              <div className="bridge-controls">
+                <select value={bridgeTarget} onChange={(event) => setBridgeTarget(event.target.value as BridgeTarget)}>
+                  <option value="codex">Codex</option>
+                  <option value="claude">Claude</option>
+                  <option value="antigravity">Antigravity</option>
+                  <option value="chatgpt">ChatGPT</option>
+                  <option value="gemini">Gemini Web</option>
+                </select>
+                <button className="wide-button" onClick={() => void copyBridgePrompt()} disabled={!goal.trim() || busy === "bridge-prompt"} type="button">
+                  {busy === "bridge-prompt" ? <Loader2 className="spin" size={16} /> : <Clipboard size={16} />}
+                  Copy Prompt
+                </button>
+              </div>
+              <textarea
+                className="bridge-response"
+                value={bridgeResponse}
+                onChange={(event) => setBridgeResponse(event.target.value)}
+                placeholder="Dán JSON từ AI ngoài vào đây"
+              />
+              <button className="wide-button" onClick={() => void importBridgeGuide()} disabled={!bridgeResponse.trim() || busy === "bridge-import"} type="button">
+                {busy === "bridge-import" ? <Loader2 className="spin" size={16} /> : <Upload size={16} />}
+                Import
+              </button>
+              {bridgePrompt ? (
+                <details className="bridge-prompt-preview">
+                  <summary>Prompt đã tạo</summary>
+                  <textarea readOnly value={bridgePrompt} />
+                </details>
+              ) : null}
+            </div>
+
             <div className="panel-title compact">
               <History size={17} />
               <span>Phiên gần đây</span>
@@ -649,36 +800,61 @@ export default function App() {
               {guideSessions.length === 0 ? (
                 <p className="muted">Chưa có phiên hướng dẫn.</p>
               ) : (
-                guideSessions.slice(0, 6).map((session) => (
-                  <button
-                    key={session.id}
-                    className={guide?.id === session.id ? "history-item active" : "history-item"}
-                    onClick={() => void loadGuideSession(session.id)}
-                    type="button"
-                  >
-                    <strong>{session.goal}</strong>
-                    <small>{formatDate(session.createdAt)}</small>
-                  </button>
-                ))
+                guideSessions.slice(0, 12).map((session) => {
+                  const expanded = expandedSessionId === session.id;
+                  const sessionItems = guide?.id === session.id ? guide.items : session.items;
+                  return (
+                    <div className={expanded ? "session-card active" : "session-card"} key={session.id}>
+                      <div className="session-header">
+                        <button className="session-main" onClick={() => void loadGuideSession(session.id)} type="button">
+                          {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                          <span>
+                            <strong>{session.title ?? session.goal}</strong>
+                            <small>{formatDate(session.createdAt)} · {session.detectedStack.join(", ") || "General"}</small>
+                          </span>
+                        </button>
+                        <div className="session-actions">
+                          <button
+                            onClick={(event) => void renameGuideSession(session, event)}
+                            disabled={busy === `rename-session:${session.id}`}
+                            title="Đổi tên phiên"
+                            type="button"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            onClick={(event) => void deleteGuideSession(session, event)}
+                            disabled={busy === `delete-session:${session.id}`}
+                            title="Xóa phiên"
+                            type="button"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                      {expanded && (
+                        <div className="session-dropdown">
+                          {sessionItems.map((item) => (
+                            <button
+                              key={item.id}
+                              className={selectedGuideItem?.id === item.id && detailView === "guide" ? "guide-item active" : "guide-item"}
+                              onClick={() => void loadDetail(item)}
+                              type="button"
+                            >
+                              <span className="guide-order">{item.order}</span>
+                              <span>
+                                <strong>{item.title}</strong>
+                                <small>{item.summary}</small>
+                              </span>
+                              <ChevronRight size={16} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
-            </div>
-
-            <div className="guide-list">
-              {guide?.items.map((item) => (
-                <button
-                  key={item.id}
-                  className={selectedGuideItem?.id === item.id && detailView === "guide" ? "guide-item active" : "guide-item"}
-                  onClick={() => void loadDetail(item)}
-                  type="button"
-                >
-                  <span className="guide-order">{item.order}</span>
-                  <span>
-                    <strong>{item.title}</strong>
-                    <small>{item.summary}</small>
-                  </span>
-                  <ChevronRight size={16} />
-                </button>
-              ))}
             </div>
           </section>
         )}
@@ -792,7 +968,7 @@ export default function App() {
         )}
 
         {visiblePanels.detail && (
-          <section className="panel detail-panel">
+          <section className="panel detail-panel" ref={detailPanelRef}>
             {detailView === "skill" && selectedSkill ? (
               <SkillDetail skill={selectedSkill} onConfirm={(status) => void confirmSkill(selectedSkill, status)} />
             ) : (
@@ -1087,6 +1263,16 @@ function SkillDetail({ skill, onConfirm }: { skill: Skill; onConfirm: (status: S
             <button className={skill.status === "learning" ? "selected" : ""} onClick={() => onConfirm("learning")} type="button">Đang học</button>
             <button className={skill.status === "unknown" ? "selected" : ""} onClick={() => onConfirm("unknown")} type="button">Chưa biết</button>
           </div>
+        </div>
+        <div className="learning-note">
+          <strong>Cách app hiểu kỹ thuật này</strong>
+          <p>
+            Thông tin bên dưới được lấy từ hồ sơ kỹ thuật lưu trong SQLite. AI tạo hoặc bổ sung thẻ kỹ thuật khi bạn tạo hướng dẫn,
+            mở gợi ý chi tiết hoặc phân tích code; app không tự tìm kiếm internet khi bạn chỉ bấm vào kỹ thuật.
+          </p>
+          <p>
+            Trạng thái học là do bạn chọn bằng ba nút bên trên. Mặc định kỹ thuật mới do AI đề xuất sẽ là <strong>Chưa biết</strong>.
+          </p>
         </div>
         <h3>Định nghĩa</h3>
         <p>{skill.definition || "Chưa có định nghĩa."}</p>

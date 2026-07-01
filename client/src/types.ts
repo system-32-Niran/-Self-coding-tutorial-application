@@ -1,6 +1,7 @@
 export type ProviderMode = "mock" | "openai" | "claude" | "gemini";
 export type SkillStatus = "known" | "learning" | "unknown";
 export type GuideDetailMode = "detail" | "more" | "answer";
+export type BridgeTarget = "codex" | "claude" | "antigravity" | "chatgpt" | "gemini";
 
 export interface AppSettings {
   provider: ProviderMode;
@@ -30,9 +31,11 @@ export interface GuideItem {
 
 export interface GuideSession {
   id: number;
+  title?: string;
   goal: string;
   detectedStack: string[];
   items: GuideItem[];
+  details?: Record<string, GuideDetail>;
   createdAt?: string;
 }
 

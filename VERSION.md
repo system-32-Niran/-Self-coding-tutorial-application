@@ -17,9 +17,20 @@ File này dùng để lưu những thay đổi quan trọng qua từng phiên b�
 - Thêm profile drawer để xem thống kê kỹ thuật và ôn lại kỹ thuật đã học.
 - Thêm script chạy/dừng dev server local và README hướng dẫn chạy app.
 
-### Verified
-- Frontend typecheck pass.
-- Backend typecheck pass.
-- Backend tests pass.
-- Frontend build pass.
-- Backend build pass.
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+## v0.2.0
+
+### Added
+- Add project context scanning when creating guides so AI can detect techniques, frameworks, and structure from opened project files.
+- Exclude sensitive/heavy files from project context, including .env, .env.local, lockfiles, node_modules, dist, data, and .git.
+- Add guide session management: rename sessions, delete sessions, and display sessions as dropdown menus with guide items inside.
+- Persist detailed guide content by session, item, mode, and depth so switching sessions does not require regenerating AI output.
+- Restore saved detail cache when reopening sessions to avoid wasting tokens.
+- Add Manual Bridge for Codex, Claude, Antigravity, ChatGPT, and Gemini Web without API keys.
+- Manual Bridge can generate a copyable prompt from project context, then import JSON output back into the app.
+- Imported bridge results are saved as normal guide sessions and suggested skills.
+- Improve skill detail UX so clicking a skill opens the detail panel and explains how skill status works.
+- Update mock provider to infer more skills from project context such as React, Hooks, Express, Zod, SQLite, and Java/OOP.
+- Add backend tests for project context safety, guide detail cache, and external bridge parsing.
+- Update README for project context, session management, detail caching, and Manual Bridge.

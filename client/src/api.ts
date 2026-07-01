@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  BridgeTarget,
   CodeReviewResult,
   CommentPreview,
   FileNode,
@@ -68,8 +69,32 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ goal, currentFile, currentCode })
     }),
+  createBridgeGuidePrompt: (payload: {
+    target: BridgeTarget;
+    goal: string;
+    currentFile?: string;
+    currentCode?: string;
+  }) =>
+    request<{ prompt: string }>("/api/bridge/guide-prompt", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  importBridgeGuide: (responseText: string) =>
+    request<GuideSession>("/api/bridge/import-guide", {
+      method: "POST",
+      body: JSON.stringify({ responseText })
+    }),
   listGuideSessions: () => request<{ sessions: GuideSession[] }>("/api/guides/sessions"),
   getGuideSession: (sessionId: number) => request<GuideSession>(`/api/guides/sessions/${sessionId}`),
+  renameGuideSession: (sessionId: number, title: string) =>
+    request<GuideSession>(`/api/guides/sessions/${sessionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title })
+    }),
+  deleteGuideSession: (sessionId: number) =>
+    request<{ ok: true }>(`/api/guides/sessions/${sessionId}`, {
+      method: "DELETE"
+    }),
   getGuideDetail: (
     sessionId: number,
     itemId: string,

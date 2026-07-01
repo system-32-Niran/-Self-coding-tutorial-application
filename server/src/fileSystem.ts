@@ -1,9 +1,29 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { CommentPreview, FileNode } from "./types.js";
+import type { CommentPreview, FileNode, ProjectContext, ProjectContextFile } from "./types.js";
 
 const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", ".cache", "coverage", "data"]);
 const MAX_FILE_SIZE = 700_000;
+const CONTEXT_FILE_LIMIT = 18;
+const CONTEXT_TOTAL_CHAR_LIMIT = 55_000;
+const CONTEXT_FILE_CHAR_LIMIT = 4_000;
+const CONTEXT_EXTENSIONS = new Set([
+  ".java",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".py",
+  ".html",
+  ".css",
+  ".json",
+  ".md",
+  ".sql",
+  ".xml",
+  ".yml",
+  ".yaml"
+]);
+const CONTEXT_EXCLUDED_FILES = new Set([".env", ".env.local", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"]);
 
 export async function ensureDirectory(folderPath: string) {
   const resolved = path.resolve(folderPath);
@@ -53,6 +73,50 @@ export async function listProjectFiles(root: string, current = "", depth = 0): P
   }
 
   return nodes;
+}
+
+export async function collectProjectContext(root: string): Promise<ProjectContext> {
+  const rootName = path.basename(root);
+  const allFiles = await collectContextFilePaths(root);
+  const prioritized = allFiles
+    .filter((relativePath) => isContextCandidate(relativePath))
+    .sort((a, b) => contextPriority(a) - contextPriority(b) || a.localeCompare(b))
+    .slice(0, CONTEXT_FILE_LIMIT);
+
+  const files: ProjectContextFile[] = [];
+  let totalChars = 0;
+  let truncated = allFiles.length > prioritized.length;
+
+  for (const relativePath of prioritized) {
+    const absolutePath = safeJoin(root, relativePath);
+    const stat = await fs.stat(absolutePath);
+    if (!stat.isFile() || stat.size > MAX_FILE_SIZE) continue;
+    const content = await fs.readFile(absolutePath, "utf8").catch(() => "");
+    if (!content.trim()) continue;
+
+    const remaining = CONTEXT_TOTAL_CHAR_LIMIT - totalChars;
+    if (remaining <= 0) {
+      truncated = true;
+      break;
+    }
+
+    const limit = Math.min(CONTEXT_FILE_CHAR_LIMIT, remaining);
+    const sample = content.slice(0, limit);
+    totalChars += sample.length;
+    truncated ||= content.length > sample.length;
+    files.push({
+      relativePath,
+      language: languageForContextPath(relativePath),
+      contentSample: sample
+    });
+  }
+
+  return {
+    rootName,
+    files,
+    fileTree: allFiles.slice(0, 120),
+    truncated: truncated || allFiles.length > 120
+  };
 }
 
 export async function readProjectFile(root: string, relativePath: string) {
@@ -155,6 +219,57 @@ function validateEntryName(name: string) {
     throw new Error("Tên file/thư mục không hợp lệ");
   }
   return trimmed;
+}
+
+async function collectContextFilePaths(root: string, current = "", depth = 0): Promise<string[]> {
+  if (depth > 6) return [];
+  const absolute = path.join(root, current);
+  const entries = await fs.readdir(absolute, { withFileTypes: true }).catch(() => []);
+  const files: string[] = [];
+
+  for (const entry of entries.sort((a, b) => {
+    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  })) {
+    if (entry.name.startsWith(".") && entry.name !== ".env.example") continue;
+    const relativePath = path.join(current, entry.name).replaceAll("\\", "/");
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name)) {
+        files.push(...(await collectContextFilePaths(root, relativePath, depth + 1)));
+      }
+      continue;
+    }
+    files.push(relativePath);
+  }
+
+  return files;
+}
+
+function isContextCandidate(relativePath: string) {
+  const fileName = path.basename(relativePath);
+  if (CONTEXT_EXCLUDED_FILES.has(fileName)) return false;
+  return CONTEXT_EXTENSIONS.has(path.extname(relativePath).toLowerCase());
+}
+
+function contextPriority(relativePath: string) {
+  const fileName = path.basename(relativePath).toLowerCase();
+  if (fileName === "package.json" || fileName === "readme.md") return 0;
+  if (/main|app|index|server|route|controller|model|student|manager/i.test(relativePath)) return 1;
+  if (path.extname(relativePath).toLowerCase() === ".java") return 2;
+  return 3;
+}
+
+function languageForContextPath(relativePath: string) {
+  const extension = path.extname(relativePath).toLowerCase();
+  if (extension === ".java") return "java";
+  if (extension === ".tsx" || extension === ".ts") return "typescript";
+  if (extension === ".jsx" || extension === ".js") return "javascript";
+  if (extension === ".py") return "python";
+  if (extension === ".html") return "html";
+  if (extension === ".css") return "css";
+  if (extension === ".json") return "json";
+  if (extension === ".md") return "markdown";
+  return extension.replace(".", "") || "text";
 }
 
 function findInsertionLine(lines: string[], extension: string) {
