@@ -1,0 +1,17 @@
+{
+  "name": "self-code-guide",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "dev:client": "pnpm --filter self-code-guide-client dev",
+    "dev:server": "pnpm --filter self-code-guide-server dev",
+    "build": "pnpm -r build",
+    "check": "pnpm -r check",
+    "test": "pnpm --filter self-code-guide-server test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

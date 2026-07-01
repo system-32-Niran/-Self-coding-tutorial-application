@@ -1,0 +1,111 @@
+export type ProviderMode = "mock" | "openai" | "claude" | "gemini";
+export type SkillStatus = "known" | "learning" | "unknown";
+
+export interface AppSettings {
+  provider: ProviderMode;
+  autoCheck: boolean;
+  autoCheckDelayMs: number;
+  guidanceLevel: "overview" | "adaptive" | "detailed";
+  language: "vi" | "en";
+  currentProjectPath?: string;
+}
+
+export interface GuideItem {
+  id: string;
+  title: string;
+  summary: string;
+  kind: "file" | "feature" | "concept" | "step";
+  suggestedFile?: string;
+  order: number;
+  status?: "todo" | "doing" | "done";
+}
+
+export interface GuideSession {
+  id: number;
+  goal: string;
+  detectedStack: string[];
+  items: GuideItem[];
+}
+
+export interface GuideDetail {
+  itemId: string;
+  purpose: string;
+  howToUse: string;
+  techniques: string[];
+  caution: string[];
+  commentSkeleton: string[];
+  tinyExample: string;
+  practiceTasks: string[];
+}
+
+export interface SkillCardInput {
+  name: string;
+  category: string;
+  definition: string;
+  usage: string;
+  example: string;
+  pitfalls: string;
+  practice: string;
+}
+
+export interface Skill extends SkillCardInput {
+  id: number;
+  status: SkillStatus;
+  notes: string;
+}
+
+export interface ReviewWarning {
+  severity: "info" | "warning" | "danger";
+  title: string;
+  message: string;
+  line?: number;
+  suggestion: string;
+}
+
+export interface CodeReviewResult {
+  warnings: ReviewWarning[];
+  nextSteps: string[];
+  suggestedSkills: SkillCardInput[];
+}
+
+export interface CommentPreview {
+  relativePath: string;
+  insertionLine: number;
+  comment: string;
+  preview: string;
+}
+
+export interface FileNode {
+  name: string;
+  relativePath: string;
+  type: "file" | "directory";
+  children?: FileNode[];
+}
+
+export interface AiProvider {
+  createGuide(input: {
+    goal: string;
+    currentFile?: string;
+    currentCode?: string;
+    knownSkills: Skill[];
+  }): Promise<Omit<GuideSession, "id"> & { suggestedSkills: SkillCardInput[] }>;
+  getGuideDetail(input: {
+    goal: string;
+    item: GuideItem;
+    currentCode?: string;
+    knownSkills: Skill[];
+  }): Promise<{ detail: GuideDetail; suggestedSkills: SkillCardInput[] }>;
+  analyzeCode(input: {
+    goal?: string;
+    relativePath?: string;
+    code: string;
+    localResult: CodeReviewResult;
+    knownSkills: Skill[];
+  }): Promise<CodeReviewResult>;
+  createCommentPreview(input: {
+    relativePath: string;
+    code: string;
+    goal?: string;
+    guideText?: string;
+  }): Promise<CommentPreview>;
+}

@@ -1,0 +1,257 @@
+import cors from "cors";
+import dotenv from "dotenv";
+import express from "express";
+import { z } from "zod";
+import {
+  getGuideItem,
+  getSettings,
+  insertGuideSession,
+  listSkills,
+  saveCodeReview,
+  saveGuideDetail,
+  updateSettings,
+  upsertProject,
+  upsertSkill,
+  upsertSuggestedSkills
+} from "./db.js";
+import {
+  applyCommentPreview,
+  buildCommentPreview,
+  ensureDirectory,
+  listProjectFiles,
+  readProjectFile,
+  writeProjectFile
+} from "./fileSystem.js";
+import { analyzeLocally } from "./localAnalyzer.js";
+import { getProvider } from "./providers/index.js";
+
+dotenv.config();
+
+const app = express();
+const port = Number(process.env.PORT ?? 8787);
+
+app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173" }));
+app.use(express.json({ limit: "2mb" }));
+
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get("/api/settings", (_req, res) => {
+  res.json(getSettings());
+});
+
+app.post("/api/settings", (req, res) => {
+  const schema = z.object({
+    provider: z.enum(["mock", "openai", "claude", "gemini"]).optional(),
+    autoCheck: z.boolean().optional(),
+    autoCheckDelayMs: z.number().min(500).max(10000).optional(),
+    guidanceLevel: z.enum(["overview", "adaptive", "detailed"]).optional(),
+    language: z.enum(["vi", "en"]).optional(),
+    currentProjectPath: z.string().optional()
+  });
+  const patch = schema.parse(req.body);
+  res.json(updateSettings(patch));
+});
+
+app.post("/api/projects/open", async (req, res, next) => {
+  try {
+    const { folderPath } = z.object({ folderPath: z.string().min(1) }).parse(req.body);
+    const resolved = await ensureDirectory(folderPath);
+    const project = upsertProject(resolved) as { id: number; folderPath: string; name: string };
+    res.json({ projectId: project.id, folderPath: project.folderPath, name: project.name });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/files", async (_req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    res.json({ files: await listProjectFiles(root) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/files/content", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const relativePath = z.string().min(1).parse(req.query.path);
+    const content = await readProjectFile(root, relativePath);
+    res.json({ relativePath, content, language: languageForPath(relativePath) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/files/save", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const { relativePath, content } = z.object({ relativePath: z.string().min(1), content: z.string() }).parse(req.body);
+    await writeProjectFile(root, relativePath, content);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/files/comment-preview", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const body = z
+      .object({
+        relativePath: z.string().min(1),
+        goal: z.string().optional(),
+        selectedText: z.string().optional(),
+        guideText: z.string().optional()
+      })
+      .parse(req.body);
+    const code = await readProjectFile(root, body.relativePath);
+    const settings = getSettings();
+    const provider = settings.provider === "mock" ? undefined : getProvider(settings.provider);
+    const preview = provider
+      ? await provider.createCommentPreview({ ...body, code })
+      : buildCommentPreview(body.relativePath, code, body.guideText ?? body.goal);
+    res.json(preview);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/files/apply-comment", async (req, res, next) => {
+  try {
+    const root = requireProjectRoot();
+    const preview = z
+      .object({
+        relativePath: z.string().min(1),
+        insertionLine: z.number().min(1),
+        comment: z.string().min(1),
+        preview: z.string()
+      })
+      .parse(req.body);
+    const code = await readProjectFile(root, preview.relativePath);
+    const content = applyCommentPreview(code, preview);
+    await writeProjectFile(root, preview.relativePath, content);
+    res.json({ ok: true, content });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/guides/create", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        goal: z.string().min(1),
+        currentFile: z.string().optional(),
+        currentCode: z.string().optional()
+      })
+      .parse(req.body);
+    const provider = getProvider(getSettings().provider);
+    const result = await provider.createGuide({ ...body, knownSkills: listSkills() });
+    const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items);
+    upsertSuggestedSkills(result.suggestedSkills);
+    res.json({ id: sessionId, goal: result.goal, detectedStack: result.detectedStack, items: result.items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/guides/detail", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        sessionId: z.number(),
+        itemId: z.string().min(1),
+        goal: z.string().min(1),
+        currentCode: z.string().optional()
+      })
+      .parse(req.body);
+    const item = getGuideItem(body.sessionId, body.itemId);
+    if (!item) throw new Error("Không tìm thấy guide item");
+    const provider = getProvider(getSettings().provider);
+    const result = await provider.getGuideDetail({
+      goal: body.goal,
+      item,
+      currentCode: body.currentCode,
+      knownSkills: listSkills()
+    });
+    saveGuideDetail(body.sessionId, body.itemId, result.detail);
+    upsertSuggestedSkills(result.suggestedSkills);
+    res.json(result.detail);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/analyze/code", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        relativePath: z.string().optional(),
+        code: z.string(),
+        goal: z.string().optional(),
+        deep: z.boolean().optional()
+      })
+      .parse(req.body);
+    const localResult = analyzeLocally(body);
+    const settings = getSettings();
+    const result = body.deep
+      ? await getProvider(settings.provider).analyzeCode({ ...body, localResult, knownSkills: listSkills() })
+      : localResult;
+    saveCodeReview(body.relativePath, result.warnings, result.nextSteps);
+    upsertSuggestedSkills(result.suggestedSkills);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/skills", (_req, res) => {
+  res.json({ skills: listSkills() });
+});
+
+app.post("/api/skills", (req, res) => {
+  const body = z
+    .object({
+      name: z.string().min(1),
+      category: z.string().default("General"),
+      status: z.enum(["known", "learning", "unknown"]).optional(),
+      definition: z.string().default(""),
+      usage: z.string().default(""),
+      example: z.string().default(""),
+      pitfalls: z.string().default(""),
+      practice: z.string().default(""),
+      notes: z.string().default("")
+    })
+    .parse(req.body);
+  res.json({ skill: upsertSkill(body) });
+});
+
+app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const message = error instanceof Error ? error.message : "Có lỗi xảy ra";
+  res.status(400).json({ error: message });
+});
+
+app.listen(port, "127.0.0.1", () => {
+  console.log(`Self Code Guide API listening on http://127.0.0.1:${port}`);
+});
+
+function requireProjectRoot() {
+  const root = getSettings().currentProjectPath;
+  if (!root) throw new Error("Bạn cần mở project trước");
+  return root;
+}
+
+function languageForPath(relativePath: string) {
+  if (relativePath.endsWith(".java")) return "java";
+  if (relativePath.endsWith(".tsx") || relativePath.endsWith(".ts")) return "typescript";
+  if (relativePath.endsWith(".jsx") || relativePath.endsWith(".js")) return "javascript";
+  if (relativePath.endsWith(".py")) return "python";
+  if (relativePath.endsWith(".html")) return "html";
+  if (relativePath.endsWith(".css")) return "css";
+  if (relativePath.endsWith(".json")) return "json";
+  if (relativePath.endsWith(".md")) return "markdown";
+  return "plaintext";
+}
