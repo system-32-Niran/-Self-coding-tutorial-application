@@ -1345,7 +1345,7 @@ function GuideDetailPanel({
         <span>Chi tiết</span>
       </div>
       {selectedGuideItem ? (
-        <>
+        <div className="detail-content">
           <div className="detail-summary-bar">
             <div>
               <strong>{selectedGuideItem.title}</strong>
@@ -1376,7 +1376,7 @@ function GuideDetailPanel({
             </div>
           ) : null}
           {selectedDetail ? (
-          <div className="detail-content">
+          <>
             <div className="detail-heading-row">
               <div>
                 <h2>{selectedGuideItem.title}</h2>
@@ -1431,13 +1431,13 @@ function GuideDetailPanel({
               <FileCode2 size={17} />
               Tạo comment cho file đang mở
             </button>
-          </div>
+          </>
           ) : (
             <div className="empty-detail">
               <p className="muted">Bấm nút bên trên để tạo gợi ý chi tiết, gợi ý sâu hơn và đáp án cho mục này.</p>
             </div>
           )}
-        </>
+        </div>
       ) : (
         <p className="muted">Chọn một mục hướng dẫn để xem chi tiết.</p>
       )}

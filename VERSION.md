@@ -66,3 +66,12 @@ File này dùng để lưu những thay đổi quan trọng qua từng phiên b�
 - Add copy actions for comments, code, sections, and preview comments.
 - Add full answer overview that combines cached answer details with guide comments.
 - Repair unescaped quotes in Manual Bridge completeCode imports.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+## v0.4.1: Make guide detail header scroll with content
+
+### Added
+- Make guide detail header scroll with content for easier reading.
+
+

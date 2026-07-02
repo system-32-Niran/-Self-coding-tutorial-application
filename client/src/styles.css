@@ -785,6 +785,11 @@ button:disabled {
   background: var(--panel-soft);
 }
 
+.detail-content > .detail-summary-bar,
+.detail-content > .detail-tabs {
+  margin-bottom: 12px;
+}
+
 .detail-summary-bar > div {
   min-width: 0;
   display: grid;
