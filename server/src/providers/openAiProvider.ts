@@ -1,8 +1,9 @@
 import OpenAI from "openai";
 import { buildCommentPreview } from "../fileSystem.js";
 import { jsonTask, SYSTEM_PROMPT } from "../prompts.js";
-import type { AiProvider, CodeReviewResult, CommentPreview, GuideDetail, GuideSession, SkillCardInput } from "../types.js";
+import type { AiProvider, CodeReviewResult, CommentPreview, GuideDetail, GuideDetailPack, GuideDetailPackBatch, GuideSession, SkillCardInput } from "../types.js";
 import { parseProviderJson } from "./providerJson.js";
+import { detailBatchOutputShape, detailPackOutputShape } from "./providerShapes.js";
 
 export class OpenAiProvider implements AiProvider {
   private client: OpenAI;
@@ -70,6 +71,43 @@ export class OpenAiProvider implements AiProvider {
           },
           suggestedSkills: ["SkillCardInput[]"]
         }
+      }
+    );
+  }
+
+  async getGuideDetailPack(input: Parameters<AiProvider["getGuideDetailPack"]>[0]) {
+    return this.callJson<GuideDetailPack>(
+      "guide_detail_pack",
+      {
+        ...input,
+        variants: [
+          { mode: "detail", depth: 1, role: "Gợi ý chi tiết vừa đủ để người dùng tự code." },
+          { mode: "more", depth: 2, role: "Gợi ý sâu hơn, ví dụ nhỏ đầy đủ hơn và lưu ý rõ hơn." },
+          { mode: "answer", depth: 1, role: "Đáp án tham khảo có code hoàn chỉnh chạy được, khớp mục hướng dẫn." }
+        ],
+        requirements: [
+          "Chỉ tạo chi tiết cho đúng item đang được yêu cầu, không tạo toàn bộ project.",
+          "Trả đúng 3 detail object tương ứng detail:1, more:2, answer:1.",
+          "Mỗi detail phải có commentSkeleton, tinyExample, practiceTasks và kỹ thuật liên quan.",
+          "Detail mode answer phải có completeCode chạy được và liên quan trực tiếp tới item."
+        ],
+        outputShape: detailPackOutputShape()
+      }
+    );
+  }
+
+  async getGuideDetailPacks(input: Parameters<AiProvider["getGuideDetailPacks"]>[0]) {
+    return this.callJson<GuideDetailPackBatch>(
+      "guide_detail_pack_all_items",
+      {
+        ...input,
+        requirements: [
+          "Tạo details cho tất cả items trong cùng một response để giữ đồng nhất phong cách, thuật ngữ và thứ tự hướng dẫn.",
+          "Mỗi item phải có đúng 3 detail object: detail:1, more:2, answer:1.",
+          "Detail mode answer phải có completeCode chạy được và khớp trực tiếp với item đó.",
+          "Nếu response quá dài, ưu tiên trả các item đầu tiên đầy đủ và thêm fallbackReason giải thích phần còn thiếu."
+        ],
+        outputShape: detailBatchOutputShape()
       }
     );
   }

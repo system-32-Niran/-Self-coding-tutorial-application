@@ -125,6 +125,56 @@ export class MockProvider implements AiProvider {
     };
   }
 
+  async getGuideDetailPack(input: Parameters<AiProvider["getGuideDetailPack"]>[0]) {
+    const baseDetail = detailForItem(input.item, input.goal);
+    const details = [
+      applyDetailMode(baseDetail, input.item, input.goal, 1, "detail"),
+      applyDetailMode(baseDetail, input.item, input.goal, 2, "more"),
+      applyDetailMode(baseDetail, input.item, input.goal, 1, "answer")
+    ];
+    const skillNames = Array.from(new Set(details.flatMap((detail) => detail.techniques)));
+    return {
+      details,
+      suggestedSkills: skillNames.map((name) => ({
+        name,
+        category: input.item.kind,
+        definition: `Kỹ thuật liên quan tới ${input.item.title}.`,
+        usage: "Dùng khi triển khai phần này trong project thật.",
+        example: "Viết ví dụ nhỏ trước khi ghép vào project.",
+        pitfalls: "Đừng viết quá nhiều logic một lần; kiểm tra sau từng bước.",
+        practice: `Tạo một bài nhỏ chỉ luyện ${name}.`
+      }))
+    };
+  }
+
+  async getGuideDetailPacks(input: Parameters<AiProvider["getGuideDetailPacks"]>[0]) {
+    const packs = input.items.map((item) => {
+      const baseDetail = detailForItem(item, input.goal);
+      return {
+        itemId: item.id,
+        details: [
+          applyDetailMode(baseDetail, item, input.goal, 1, "detail"),
+          applyDetailMode(baseDetail, item, input.goal, 2, "more"),
+          applyDetailMode(baseDetail, item, input.goal, 1, "answer")
+        ],
+        suggestedSkills: baseDetail.techniques.map((name) => ({
+          name,
+          category: item.kind,
+          definition: `Kỹ thuật liên quan tới ${item.title}.`,
+          usage: "Dùng khi triển khai phần này trong project thật.",
+          example: "Viết ví dụ nhỏ trước khi ghép vào project.",
+          pitfalls: "Đừng viết quá nhiều logic một lần; kiểm tra sau từng bước.",
+          practice: `Tạo một bài nhỏ chỉ luyện ${name}.`
+        }))
+      };
+    });
+
+    return {
+      packs,
+      suggestedSkills: mergeSkills(...packs.map((pack) => pack.suggestedSkills))
+    };
+  }
+
   async analyzeCode(input: Parameters<AiProvider["analyzeCode"]>[0]): Promise<CodeReviewResult> {
     return {
       warnings: [

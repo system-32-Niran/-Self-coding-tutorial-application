@@ -34,6 +34,7 @@ import {
 } from "./fileSystem.js";
 import { analyzeLocally } from "./localAnalyzer.js";
 import { getProvider } from "./providers/index.js";
+import type { GuideDetail, GuideDetailGeneration, GuideDetailMode, GuideDetailPackBatch, GuideDetailStrategy, GuideItem, SkillCardInput } from "./types.js";
 
 loadRuntimeEnv();
 
@@ -237,17 +238,62 @@ app.post("/api/guides/create", async (req, res, next) => {
       .object({
         goal: z.string().min(1),
         currentFile: z.string().optional(),
-        currentCode: z.string().optional()
+        currentCode: z.string().optional(),
+        detailStrategy: z.enum(["outline", "all"]).default("outline")
       })
       .parse(req.body);
     const settings = getSettings();
     const provider = getProvider(settings.provider, [settings.currentProjectPath]);
     const projectContext = settings.currentProjectPath ? await collectProjectContext(settings.currentProjectPath).catch(() => undefined) : undefined;
-    const result = await provider.createGuide({ ...body, projectContext, knownSkills: listSkills() });
+    const knownSkills = listSkills();
+    const result = await provider.createGuide({ ...body, projectContext, knownSkills });
     const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items, result.title);
     upsertSuggestedSkills(result.suggestedSkills);
+    let detailGeneration: GuideDetailGeneration = {
+      strategy: body.detailStrategy,
+      status: "outline-only",
+      message: "Đã tạo outline. Chi tiết sẽ được tạo khi bạn mở từng mục."
+    };
+
+    if (body.detailStrategy === "all") {
+      try {
+        const batch = await provider.getGuideDetailPacks({
+          goal: result.goal,
+          items: result.items,
+          currentCode: body.currentCode,
+          knownSkills
+        });
+        const saved = saveDetailBatch(sessionId, result.items, batch);
+        const total = result.items.length;
+        detailGeneration = {
+          strategy: "all",
+          status: saved.savedItemIds.length === total ? "complete" : saved.savedItemIds.length > 0 ? "partial" : "fallback",
+          message:
+            saved.savedItemIds.length === total
+              ? `Đã tạo sẵn toàn bộ chi tiết cho ${total} mục.`
+              : saved.savedItemIds.length > 0
+                ? `Đã tạo sẵn ${saved.savedItemIds.length}/${total} mục. Phần còn lại có thể tạo từng mục để tránh vượt token.`
+                : "Không tạo được chi tiết hàng loạt. App đã lưu outline để bạn tạo từng mục sau."
+        };
+        if (batch.fallbackReason) {
+          detailGeneration.message += ` Lý do AI trả về: ${batch.fallbackReason}`;
+        }
+      } catch (error) {
+        detailGeneration = {
+          strategy: "all",
+          status: "fallback",
+          message: `Không tạo được chi tiết hàng loạt, có thể do giới hạn token/output. App đã lưu outline để bạn tạo từng mục sau. ${
+            error instanceof Error ? error.message : ""
+          }`.trim()
+        };
+      }
+    }
+
     const session = getGuideSession(sessionId);
-    res.json(session ?? { id: sessionId, title: result.goal, goal: result.goal, detectedStack: result.detectedStack, items: result.items });
+    res.json({
+      ...(session ?? { id: sessionId, title: result.goal, goal: result.goal, detectedStack: result.detectedStack, items: result.items }),
+      detailGeneration
+    });
   } catch (error) {
     next(error);
   }
@@ -281,6 +327,7 @@ app.post("/api/bridge/import-guide", (req, res, next) => {
     const { responseText } = z.object({ responseText: z.string().min(1) }).parse(req.body);
     const result = parseExternalGuideResponse(responseText);
     const sessionId = insertGuideSession(result.goal, result.detectedStack, result.items, result.title);
+    saveDetailsRecord(sessionId, result.details);
     upsertSuggestedSkills(result.suggestedSkills);
     const session = getGuideSession(sessionId);
     res.json(session ?? { id: sessionId, title: result.title ?? result.goal, goal: result.goal, detectedStack: result.detectedStack, items: result.items });
@@ -323,6 +370,57 @@ app.post("/api/guides/detail", async (req, res, next) => {
     saveGuideDetail(body.sessionId, body.itemId, result.detail, mode, depth);
     upsertSuggestedSkills(result.suggestedSkills);
     res.json(result.detail);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/guides/detail-pack", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        sessionId: z.number(),
+        itemId: z.string().min(1),
+        goal: z.string().min(1),
+        currentCode: z.string().optional()
+      })
+      .parse(req.body);
+    const item = getGuideItem(body.sessionId, body.itemId);
+    if (!item) throw new Error("Không tìm thấy guide item");
+
+    const variants: Array<{ mode: GuideDetailMode; depth: number }> = [
+      { mode: "detail", depth: 1 },
+      { mode: "more", depth: 2 },
+      { mode: "answer", depth: 1 }
+    ];
+    const cached: Record<string, GuideDetail> = {};
+    for (const variant of variants) {
+      const saved = getSavedGuideDetail(body.sessionId, body.itemId, variant.mode, variant.depth);
+      if (saved) cached[guideDetailCacheKey(body.itemId, variant.mode, variant.depth)] = saved;
+    }
+
+    if (Object.keys(cached).length === variants.length) {
+      res.json({ details: cached });
+      return;
+    }
+
+    const settings = getSettings();
+    const provider = getProvider(settings.provider, [settings.currentProjectPath]);
+    const session = getGuideSession(body.sessionId);
+    const result = await provider.getGuideDetailPack({
+      goal: body.goal,
+      item,
+      outlineItems: session?.items,
+      currentCode: body.currentCode,
+      knownSkills: listSkills()
+    });
+    const packed = normalizeDetailPack(body.itemId, result.details);
+    for (const [key, detail] of Object.entries(packed)) {
+      saveGuideDetail(body.sessionId, body.itemId, detail, detail.mode ?? "detail", detail.depth ?? 1);
+      cached[key] = detail;
+    }
+    upsertSuggestedSkills(result.suggestedSkills);
+    res.json({ details: cached });
   } catch (error) {
     next(error);
   }
@@ -397,4 +495,75 @@ function languageForPath(relativePath: string) {
   if (relativePath.endsWith(".json")) return "json";
   if (relativePath.endsWith(".md")) return "markdown";
   return "plaintext";
+}
+
+function guideDetailCacheKey(itemId: string, mode: GuideDetailMode = "detail", depth = 1) {
+  return `${itemId}:${mode}:${depth}`;
+}
+
+function normalizeDetailPack(itemId: string, details: GuideDetail[]) {
+  const variants: Array<{ mode: GuideDetailMode; depth: number }> = [
+    { mode: "detail", depth: 1 },
+    { mode: "more", depth: 2 },
+    { mode: "answer", depth: 1 }
+  ];
+  const normalized: Record<string, GuideDetail> = {};
+  for (const [index, input] of details.entries()) {
+    const fallback = variants[index] ?? variants[0];
+    const mode = input.mode === "detail" || input.mode === "more" || input.mode === "answer" ? input.mode : fallback.mode;
+    const depth = mode === "more" ? 2 : 1;
+    normalized[guideDetailCacheKey(itemId, mode, depth)] = {
+      ...input,
+      itemId,
+      mode,
+      depth
+    };
+  }
+
+  for (const variant of variants) {
+    const key = guideDetailCacheKey(itemId, variant.mode, variant.depth);
+    if (!normalized[key]) {
+      throw new Error(`AI chưa trả đủ gói chi tiết: thiếu ${variant.mode}:${variant.depth}`);
+    }
+  }
+  return normalized;
+}
+
+function saveDetailBatch(sessionId: number, items: GuideItem[], batch: GuideDetailPackBatch) {
+  const itemIds = new Set(items.map((item) => item.id));
+  const savedItemIds: string[] = [];
+  const skills: SkillCardInput[] = [...batch.suggestedSkills];
+
+  for (const pack of batch.packs) {
+    if (!itemIds.has(pack.itemId)) continue;
+    try {
+      const details = normalizeDetailPack(pack.itemId, pack.details);
+      for (const detail of Object.values(details)) {
+        saveGuideDetail(sessionId, pack.itemId, detail, detail.mode ?? "detail", detail.depth ?? 1);
+      }
+      savedItemIds.push(pack.itemId);
+      if (pack.suggestedSkills?.length) skills.push(...pack.suggestedSkills);
+    } catch {
+      continue;
+    }
+  }
+
+  if (skills.length) upsertSuggestedSkills(dedupeSkills(skills));
+  return { savedItemIds };
+}
+
+function saveDetailsRecord(sessionId: number, details?: Record<string, GuideDetail>) {
+  if (!details) return;
+  for (const detail of Object.values(details)) {
+    saveGuideDetail(sessionId, detail.itemId, detail, detail.mode ?? "detail", detail.depth ?? 1);
+  }
+}
+
+function dedupeSkills(skills: SkillCardInput[]) {
+  const byName = new Map<string, SkillCardInput>();
+  for (const skill of skills) {
+    const key = skill.name.trim().toLowerCase();
+    if (key && !byName.has(key)) byName.set(key, skill);
+  }
+  return [...byName.values()];
 }

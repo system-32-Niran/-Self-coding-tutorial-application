@@ -1,6 +1,7 @@
 export type ProviderMode = "mock" | "openai" | "claude" | "gemini";
 export type SkillStatus = "known" | "learning" | "unknown";
 export type GuideDetailMode = "detail" | "more" | "answer";
+export type GuideDetailStrategy = "outline" | "all";
 export type BridgeTarget = "codex" | "claude" | "antigravity" | "chatgpt" | "gemini";
 
 export interface AppSettings {
@@ -29,6 +30,7 @@ export interface GuideSession {
   detectedStack: string[];
   items: GuideItem[];
   details?: Record<string, GuideDetail>;
+  detailGeneration?: GuideDetailGeneration;
   createdAt?: string;
 }
 
@@ -59,6 +61,27 @@ export interface GuideDetail {
   deeperHints?: string[];
   completeCode?: string;
   answerNotes?: string[];
+}
+
+export interface GuideDetailPack {
+  details: GuideDetail[];
+  suggestedSkills: SkillCardInput[];
+}
+
+export interface GuideDetailPackBatch {
+  packs: Array<{
+    itemId: string;
+    details: GuideDetail[];
+    suggestedSkills?: SkillCardInput[];
+  }>;
+  suggestedSkills: SkillCardInput[];
+  fallbackReason?: string;
+}
+
+export interface GuideDetailGeneration {
+  strategy: GuideDetailStrategy;
+  status: "outline-only" | "complete" | "partial" | "fallback";
+  message: string;
 }
 
 export interface SkillCardInput {
@@ -121,6 +144,19 @@ export interface AiProvider {
     depth?: number;
     mode?: GuideDetailMode;
   }): Promise<{ detail: GuideDetail; suggestedSkills: SkillCardInput[] }>;
+  getGuideDetailPack(input: {
+    goal: string;
+    item: GuideItem;
+    outlineItems?: GuideItem[];
+    currentCode?: string;
+    knownSkills: Skill[];
+  }): Promise<GuideDetailPack>;
+  getGuideDetailPacks(input: {
+    goal: string;
+    items: GuideItem[];
+    currentCode?: string;
+    knownSkills: Skill[];
+  }): Promise<GuideDetailPackBatch>;
   analyzeCode(input: {
     goal?: string;
     relativePath?: string;

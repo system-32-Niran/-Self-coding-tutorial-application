@@ -38,6 +38,7 @@ import type {
   FileNode,
   GuideDetail,
   GuideDetailMode,
+  GuideDetailStrategy,
   GuideItem,
   GuideSession,
   Skill
@@ -80,6 +81,20 @@ function detailKey(itemId: string, mode: GuideDetailMode, depth: number) {
   return `${itemId}:${mode}:${depth}`;
 }
 
+const DETAIL_PACK_VARIANTS: Array<{ mode: GuideDetailMode; depth: number; label: string }> = [
+  { mode: "detail", depth: 1, label: "Gợi ý chi tiết" },
+  { mode: "more", depth: 2, label: "Chi tiết hơn" },
+  { mode: "answer", depth: 1, label: "Đáp án" }
+];
+
+function detailPackKeys(itemId: string) {
+  return DETAIL_PACK_VARIANTS.map((variant) => detailKey(itemId, variant.mode, variant.depth));
+}
+
+function firstDetailKeyForItem(cache: Record<string, GuideDetail>, itemId: string) {
+  return detailPackKeys(itemId).find((key) => cache[key]) ?? "";
+}
+
 function formatDate(value?: string) {
   if (!value) return "";
   return new Intl.DateTimeFormat("vi-VN", {
@@ -108,6 +123,7 @@ export default function App() {
   const [bridgeTarget, setBridgeTarget] = useState<BridgeTarget>("codex");
   const [bridgePrompt, setBridgePrompt] = useState("");
   const [bridgeResponse, setBridgeResponse] = useState("");
+  const [guideDetailStrategy, setGuideDetailStrategy] = useState<GuideDetailStrategy>("outline");
   const [guide, setGuide] = useState<GuideSession | null>(null);
   const [guideSessions, setGuideSessions] = useState<GuideSession[]>([]);
   const [expandedSessionId, setExpandedSessionId] = useState<number | null>(null);
@@ -135,6 +151,7 @@ export default function App() {
   const autoTimer = useRef<number | null>(null);
   const folderDialogRef = useRef<HTMLInputElement | null>(null);
   const detailPanelRef = useRef<HTMLElement | null>(null);
+  const detailPackRequests = useRef<Set<string>>(new Set());
 
   const hasUnsavedChanges = selectedFile.length > 0 && code !== savedCode;
   const selectedDetail = activeDetailKey ? detailCache[activeDetailKey] : undefined;
@@ -195,6 +212,12 @@ export default function App() {
       detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [detailView, selectedSkill, visiblePanels.detail]);
+
+  useEffect(() => {
+    if (detailView === "guide" && selectedGuideItem && visiblePanels.detail) {
+      detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [activeDetailKey, detailView, selectedGuideItem, visiblePanels.detail]);
 
   async function bootstrap() {
     try {
@@ -374,14 +397,16 @@ export default function App() {
     if (!goal.trim()) return;
     setBusy("guide");
     try {
-      const nextGuide = await api.createGuide(goal.trim(), selectedFile, code);
+      const nextGuide = await api.createGuide(goal.trim(), selectedFile, code, guideDetailStrategy);
+      const details = nextGuide.details ?? {};
+      const firstItem = nextGuide.items[0] ?? null;
       setGuide(nextGuide);
       setExpandedSessionId(nextGuide.id);
-      setSelectedGuideItem(nextGuide.items[0] ?? null);
-      setDetailCache(nextGuide.details ?? {});
-      setActiveDetailKey("");
+      setSelectedGuideItem(firstItem);
+      setDetailCache(details);
+      setActiveDetailKey(firstItem ? firstDetailKeyForItem(details, firstItem.id) : "");
       setDetailView("guide");
-      setMessage("Đã tạo hướng dẫn tổng quát");
+      setMessage(nextGuide.detailGeneration?.message ?? "Đã tạo hướng dẫn tổng quát");
       await Promise.all([refreshSkills(), refreshGuideSessions()]);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Không thể tạo guide");
@@ -419,12 +444,14 @@ export default function App() {
     setBusy("bridge-import");
     try {
       const nextGuide = await api.importBridgeGuide(bridgeResponse.trim());
+      const details = nextGuide.details ?? {};
+      const firstItem = nextGuide.items[0] ?? null;
       setGuide(nextGuide);
       setExpandedSessionId(nextGuide.id);
       setGoal(nextGuide.goal);
-      setSelectedGuideItem(nextGuide.items[0] ?? null);
-      setDetailCache(nextGuide.details ?? {});
-      setActiveDetailKey("");
+      setSelectedGuideItem(firstItem);
+      setDetailCache(details);
+      setActiveDetailKey(firstItem ? firstDetailKeyForItem(details, firstItem.id) : "");
       setDetailView("guide");
       setBridgeResponse("");
       setMessage("Đã import hướng dẫn từ AI ngoài");
@@ -444,12 +471,14 @@ export default function App() {
     setBusy(`session:${sessionId}`);
     try {
       const session = await api.getGuideSession(sessionId);
+      const details = session.details ?? {};
+      const firstItem = session.items[0] ?? null;
       setGuide(session);
       setExpandedSessionId(session.id);
       setGoal(session.goal);
-      setSelectedGuideItem(session.items[0] ?? null);
-      setDetailCache(session.details ?? {});
-      setActiveDetailKey("");
+      setSelectedGuideItem(firstItem);
+      setDetailCache(details);
+      setActiveDetailKey(firstItem ? firstDetailKeyForItem(details, firstItem.id) : "");
       setDetailView("guide");
       setMessage("Đã mở lại phiên hướng dẫn");
     } catch (error) {
@@ -499,38 +528,61 @@ export default function App() {
     }
   }
 
-  async function loadDetail(item: GuideItem, mode: GuideDetailMode = "detail", depth = 1) {
-    if (!guide) return;
-    const key = detailKey(item.id, mode, depth);
+  function selectGuideItem(item: GuideItem) {
     setSelectedGuideItem(item);
     setDetailView("guide");
+    setVisiblePanels((current) => ({ ...current, detail: true }));
+    setActiveDetailKey(firstDetailKeyForItem(detailCache, item.id));
+  }
 
+  function selectCachedDetail(key: string) {
     if (detailCache[key]) {
       setActiveDetailKey(key);
+      setDetailView("guide");
+      setVisiblePanels((current) => ({ ...current, detail: true }));
+    }
+  }
+
+  async function loadDetailPack(item: GuideItem) {
+    if (!guide) return;
+    const requestKey = `${guide.id}:${item.id}`;
+    const packKeys = detailPackKeys(item.id);
+    const cachedPack = Object.fromEntries(packKeys.filter((key) => detailCache[key]).map((key) => [key, detailCache[key]]));
+    setSelectedGuideItem(item);
+    setDetailView("guide");
+    setVisiblePanels((current) => ({ ...current, detail: true }));
+
+    if (Object.keys(cachedPack).length === packKeys.length) {
+      setActiveDetailKey(detailKey(item.id, "detail", 1));
       return;
     }
 
-    setActiveDetailKey("");
-    setBusy(`detail:${item.id}:${mode}:${depth}`);
+    if (detailPackRequests.current.has(requestKey)) return;
+    detailPackRequests.current.add(requestKey);
+    setBusy(`detail-pack:${item.id}`);
     try {
-      const detail = await api.getGuideDetail(guide.id, item.id, guide.goal, code, { mode, depth });
-      setDetailCache((current) => ({ ...current, [key]: detail }));
+      const response = await api.getGuideDetailPack(guide.id, item.id, guide.goal, code);
+      const nextActiveKey = response.details[detailKey(item.id, "detail", 1)]
+        ? detailKey(item.id, "detail", 1)
+        : Object.keys(response.details)[0] ?? firstDetailKeyForItem(detailCache, item.id);
+      setDetailCache((current) => ({ ...current, ...response.details }));
       setGuide((current) =>
         current?.id === guide.id
           ? {
               ...current,
               details: {
                 ...(current.details ?? {}),
-                [key]: detail
+                ...response.details
               }
             }
           : current
       );
-      setActiveDetailKey(key);
+      setActiveDetailKey(nextActiveKey);
       await refreshSkills();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Không thể tải chi tiết");
     } finally {
+      detailPackRequests.current.delete(requestKey);
       setBusy("");
     }
   }
@@ -755,42 +807,51 @@ export default function App() {
               onChange={(event) => setGoal(event.target.value)}
               placeholder="Ví dụ: Tôi muốn làm app quản lý sinh viên bằng Java OOP..."
             />
-            <button className="wide-button primary" onClick={() => void createGuide()} disabled={busy === "guide"} type="button">
-              {busy === "guide" ? <Loader2 className="spin" size={17} /> : <Play size={17} />}
-              Tạo hướng dẫn
-            </button>
-
-            <div className="bridge-box">
-              <div className="bridge-controls">
-                <select value={bridgeTarget} onChange={(event) => setBridgeTarget(event.target.value as BridgeTarget)}>
-                  <option value="codex">Codex</option>
-                  <option value="claude">Claude</option>
-                  <option value="antigravity">Antigravity</option>
-                  <option value="chatgpt">ChatGPT</option>
-                  <option value="gemini">Gemini Web</option>
-                </select>
-                <button className="wide-button" onClick={() => void copyBridgePrompt()} disabled={!goal.trim() || busy === "bridge-prompt"} type="button">
-                  {busy === "bridge-prompt" ? <Loader2 className="spin" size={16} /> : <Clipboard size={16} />}
-                  Copy Prompt
-                </button>
-              </div>
-              <textarea
-                className="bridge-response"
-                value={bridgeResponse}
-                onChange={(event) => setBridgeResponse(event.target.value)}
-                placeholder="Dán JSON từ AI ngoài vào đây"
-              />
-              <button className="wide-button" onClick={() => void importBridgeGuide()} disabled={!bridgeResponse.trim() || busy === "bridge-import"} type="button">
-                {busy === "bridge-import" ? <Loader2 className="spin" size={16} /> : <Upload size={16} />}
-                Import
+            <div className="guide-create-row">
+              <select value={guideDetailStrategy} onChange={(event) => setGuideDetailStrategy(event.target.value as GuideDetailStrategy)}>
+                <option value="outline">Từng phần</option>
+                <option value="all">Tạo tất cả</option>
+              </select>
+              <button className="wide-button primary" onClick={() => void createGuide()} disabled={busy === "guide"} type="button">
+                {busy === "guide" ? <Loader2 className="spin" size={17} /> : <Play size={17} />}
+                Tạo hướng dẫn
               </button>
-              {bridgePrompt ? (
-                <details className="bridge-prompt-preview">
-                  <summary>Prompt đã tạo</summary>
-                  <textarea readOnly value={bridgePrompt} />
-                </details>
-              ) : null}
             </div>
+
+            <details className="bridge-box">
+              <summary className="bridge-summary">Manual Bridge</summary>
+              <div className="bridge-body">
+                <div className="bridge-controls">
+                  <select value={bridgeTarget} onChange={(event) => setBridgeTarget(event.target.value as BridgeTarget)}>
+                    <option value="codex">Codex</option>
+                    <option value="claude">Claude</option>
+                    <option value="antigravity">Antigravity</option>
+                    <option value="chatgpt">ChatGPT</option>
+                    <option value="gemini">Gemini Web</option>
+                  </select>
+                  <button className="wide-button" onClick={() => void copyBridgePrompt()} disabled={!goal.trim() || busy === "bridge-prompt"} type="button">
+                    {busy === "bridge-prompt" ? <Loader2 className="spin" size={16} /> : <Clipboard size={16} />}
+                    Copy Prompt
+                  </button>
+                </div>
+                <textarea
+                  className="bridge-response"
+                  value={bridgeResponse}
+                  onChange={(event) => setBridgeResponse(event.target.value)}
+                  placeholder="Dán JSON từ AI ngoài vào đây"
+                />
+                <button className="wide-button" onClick={() => void importBridgeGuide()} disabled={!bridgeResponse.trim() || busy === "bridge-import"} type="button">
+                  {busy === "bridge-import" ? <Loader2 className="spin" size={16} /> : <Upload size={16} />}
+                  Import
+                </button>
+                {bridgePrompt ? (
+                  <details className="bridge-prompt-preview">
+                    <summary>Prompt đã tạo</summary>
+                    <textarea readOnly value={bridgePrompt} />
+                  </details>
+                ) : null}
+              </div>
+            </details>
 
             <div className="panel-title compact">
               <History size={17} />
@@ -838,7 +899,7 @@ export default function App() {
                             <button
                               key={item.id}
                               className={selectedGuideItem?.id === item.id && detailView === "guide" ? "guide-item active" : "guide-item"}
-                              onClick={() => void loadDetail(item)}
+                              onClick={() => selectGuideItem(item)}
                               type="button"
                             >
                               <span className="guide-order">{item.order}</span>
@@ -976,10 +1037,11 @@ export default function App() {
                 busy={busy}
                 selectedGuideItem={selectedGuideItem}
                 selectedDetail={selectedDetail}
+                detailCache={detailCache}
+                activeDetailKey={activeDetailKey}
                 selectedFile={selectedFile}
-                onLoadDetail={(item) => void loadDetail(item)}
-                onLoadMore={(item, depth) => void loadDetail(item, "more", depth)}
-                onLoadAnswer={(item, depth) => void loadDetail(item, "answer", depth)}
+                onLoadPack={(item) => void loadDetailPack(item)}
+                onSelectDetail={selectCachedDetail}
                 onCreateComment={() => void createCommentPreview()}
               />
             )}
@@ -1161,22 +1223,33 @@ function GuideDetailPanel({
   busy,
   selectedGuideItem,
   selectedDetail,
+  detailCache,
+  activeDetailKey,
   selectedFile,
-  onLoadDetail,
-  onLoadMore,
-  onLoadAnswer,
+  onLoadPack,
+  onSelectDetail,
   onCreateComment
 }: {
   busy: string;
   selectedGuideItem: GuideItem | null;
   selectedDetail?: GuideDetail;
+  detailCache: Record<string, GuideDetail>;
+  activeDetailKey: string;
   selectedFile: string;
-  onLoadDetail: (item: GuideItem) => void;
-  onLoadMore: (item: GuideItem, depth: number) => void;
-  onLoadAnswer: (item: GuideItem, depth: number) => void;
+  onLoadPack: (item: GuideItem) => void;
+  onSelectDetail: (key: string) => void;
   onCreateComment: () => void;
 }) {
-  const nextDepth = (selectedDetail?.depth ?? 1) + 1;
+  const optionKeys = selectedGuideItem
+    ? DETAIL_PACK_VARIANTS.map((variant) => ({
+        ...variant,
+        key: detailKey(selectedGuideItem.id, variant.mode, variant.depth),
+        available: Boolean(detailCache[detailKey(selectedGuideItem.id, variant.mode, variant.depth)])
+      }))
+    : [];
+  const hasAnyDetail = optionKeys.some((option) => option.available);
+  const hasFullPack = optionKeys.length > 0 && optionKeys.every((option) => option.available);
+  const loadingPack = selectedGuideItem ? busy === `detail-pack:${selectedGuideItem.id}` : false;
   return (
     <>
       <div className="panel-title">
@@ -1184,21 +1257,38 @@ function GuideDetailPanel({
         <span>Chi tiết</span>
       </div>
       {selectedGuideItem ? (
-        selectedDetail ? (
+        <>
+          <div className="detail-summary-bar">
+            <div>
+              <strong>{selectedGuideItem.title}</strong>
+              <small>{selectedGuideItem.summary}</small>
+            </div>
+            <button className="wide-button primary" onClick={() => onLoadPack(selectedGuideItem)} disabled={loadingPack || hasFullPack} type="button">
+              {loadingPack ? <Loader2 className="spin" size={17} /> : <Sparkles size={17} />}
+              {hasFullPack ? "Đã có trọn bộ" : hasAnyDetail ? "Tạo đủ 3 phần" : "Tạo trọn bộ chi tiết"}
+            </button>
+          </div>
+          {hasAnyDetail ? (
+            <div className="detail-tabs">
+              {optionKeys.map((option) => (
+                <button
+                  key={option.key}
+                  className={activeDetailKey === option.key ? "selected" : ""}
+                  onClick={() => onSelectDetail(option.key)}
+                  disabled={!option.available || loadingPack}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {selectedDetail ? (
           <div className="detail-content">
             <div className="detail-heading-row">
               <div>
                 <h2>{selectedGuideItem.title}</h2>
                 <small>{selectedDetail.mode === "answer" ? "Đáp án tham khảo" : `Mức chi tiết ${selectedDetail.depth ?? 1}`}</small>
-              </div>
-              <div className="detail-actions">
-                <button className="wide-button" onClick={() => onLoadMore(selectedGuideItem, nextDepth)} type="button">
-                  {busy === `detail:${selectedGuideItem.id}:more:${nextDepth}` ? <Loader2 className="spin" size={17} /> : <ChevronDown size={17} />}
-                  Gợi ý sâu hơn
-                </button>
-                <button className="wide-button danger-lite" onClick={() => onLoadAnswer(selectedGuideItem, selectedDetail.depth ?? 1)} type="button">
-                  Đáp án
-                </button>
               </div>
             </div>
             <p>{selectedDetail.purpose}</p>
@@ -1232,12 +1322,12 @@ function GuideDetailPanel({
               Tạo comment cho file đang mở
             </button>
           </div>
-        ) : (
-          <button className="wide-button primary" onClick={() => onLoadDetail(selectedGuideItem)} type="button">
-            {busy === `detail:${selectedGuideItem.id}:detail:1` ? <Loader2 className="spin" size={17} /> : <ChevronRight size={17} />}
-            Gợi ý chi tiết
-          </button>
-        )
+          ) : (
+            <div className="empty-detail">
+              <p className="muted">Bấm nút bên trên để tạo gợi ý chi tiết, gợi ý sâu hơn và đáp án cho mục này.</p>
+            </div>
+          )}
+        </>
       ) : (
         <p className="muted">Chọn một mục hướng dẫn để xem chi tiết.</p>
       )}

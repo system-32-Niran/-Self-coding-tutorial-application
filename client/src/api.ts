@@ -6,6 +6,8 @@ import type {
   FileNode,
   GuideDetailMode,
   GuideDetail,
+  GuideDetailPack,
+  GuideDetailStrategy,
   GuideSession,
   Skill
 } from "./types";
@@ -64,10 +66,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ relativePath })
     }),
-  createGuide: (goal: string, currentFile?: string, currentCode?: string) =>
+  createGuide: (goal: string, currentFile?: string, currentCode?: string, detailStrategy: GuideDetailStrategy = "outline") =>
     request<GuideSession>("/api/guides/create", {
       method: "POST",
-      body: JSON.stringify({ goal, currentFile, currentCode })
+      body: JSON.stringify({ goal, currentFile, currentCode, detailStrategy })
     }),
   createBridgeGuidePrompt: (payload: {
     target: BridgeTarget;
@@ -105,6 +107,16 @@ export const api = {
     request<GuideDetail>("/api/guides/detail", {
       method: "POST",
       body: JSON.stringify({ sessionId, itemId, goal, currentCode, ...options })
+    }),
+  getGuideDetailPack: (
+    sessionId: number,
+    itemId: string,
+    goal: string,
+    currentCode?: string
+  ) =>
+    request<GuideDetailPack>("/api/guides/detail-pack", {
+      method: "POST",
+      body: JSON.stringify({ sessionId, itemId, goal, currentCode })
     }),
   analyzeCode: (payload: {
     relativePath?: string;

@@ -233,8 +233,20 @@ select {
 }
 
 .goal-input {
-  min-height: 118px;
+  min-height: 86px;
   resize: vertical;
+}
+
+.guide-create-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.guide-create-row select,
+.guide-create-row .wide-button {
+  width: 100%;
 }
 
 .file-list,
@@ -386,6 +398,18 @@ select {
   background: var(--panel-soft);
 }
 
+.bridge-summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.bridge-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .bridge-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -509,12 +533,29 @@ select {
 
 .session-dropdown {
   display: grid;
-  gap: 6px;
+  max-height: 240px;
+  overflow: auto;
+  gap: 4px;
   padding: 0 8px 8px 26px;
 }
 
 .session-dropdown .guide-item {
   background: #fff;
+  padding: 7px;
+}
+
+.session-dropdown .guide-order {
+  width: 23px;
+  height: 23px;
+  font-size: 12px;
+}
+
+.session-dropdown .guide-item strong {
+  font-size: 13px;
+}
+
+.session-dropdown .guide-item small {
+  margin-top: 2px;
 }
 
 .editor-panel {
@@ -714,6 +755,61 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.detail-summary-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.detail-summary-bar > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.detail-summary-bar small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detail-tabs button {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+}
+
+.detail-tabs button.selected {
+  border-color: var(--teal);
+  color: #fff;
+  background: var(--teal);
+}
+
+.empty-detail {
+  min-height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+  text-align: center;
 }
 
 .learning-note {

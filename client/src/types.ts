@@ -1,6 +1,7 @@
 export type ProviderMode = "mock" | "openai" | "claude" | "gemini";
 export type SkillStatus = "known" | "learning" | "unknown";
 export type GuideDetailMode = "detail" | "more" | "answer";
+export type GuideDetailStrategy = "outline" | "all";
 export type BridgeTarget = "codex" | "claude" | "antigravity" | "chatgpt" | "gemini";
 
 export interface AppSettings {
@@ -36,6 +37,11 @@ export interface GuideSession {
   detectedStack: string[];
   items: GuideItem[];
   details?: Record<string, GuideDetail>;
+  detailGeneration?: {
+    strategy: GuideDetailStrategy;
+    status: "outline-only" | "complete" | "partial" | "fallback";
+    message: string;
+  };
   createdAt?: string;
 }
 
@@ -53,6 +59,10 @@ export interface GuideDetail {
   deeperHints?: string[];
   completeCode?: string;
   answerNotes?: string[];
+}
+
+export interface GuideDetailPack {
+  details: Record<string, GuideDetail>;
 }
 
 export interface Skill {

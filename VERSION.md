@@ -34,3 +34,16 @@ File này dùng để lưu những thay đổi quan trọng qua từng phiên b�
 - Update mock provider to infer more skills from project context such as React, Hooks, Express, Zod, SQLite, and Java/OOP.
 - Add backend tests for project context safety, guide detail cache, and external bridge parsing.
 - Update README for project context, session management, detail caching, and Manual Bridge.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+## v0.3.0
+
+### Added
+- Add guide detail strategy: outline-only/từng phần or generate all details at guide creation.
+- Add batch detail generation for OpenAI, Claude, Gemini, and mock providers.
+- Cache full detail packs in SQLite, including detail, more, and answer modes.
+- Update Manual Bridge prompt/import to support importing full outline plus all item details in one JSON.
+- Add fallback behavior when full-detail generation exceeds token/output limits.
+- Improve Guide UI with detail strategy selector, cached detail tabs, compact Manual Bridge, and scrollable session outlines.
+- Add tests for full detail pack generation and Manual Bridge detail import.

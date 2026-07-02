@@ -37,6 +37,43 @@ export function detailOutputShape() {
   };
 }
 
+export function detailPackOutputShape() {
+  return {
+    details: [
+      {
+        itemId: "string",
+        mode: "detail|more|answer",
+        depth: "number",
+        purpose: "string",
+        howToUse: "string",
+        techniques: ["string"],
+        caution: ["string"],
+        commentSkeleton: ["string"],
+        tinyExample: "string",
+        practiceTasks: ["string"],
+        deeperHints: ["string"],
+        completeCode: "optional string; required when mode is answer; complete runnable code aligned with this guide item and goal",
+        answerNotes: ["optional string"]
+      }
+    ],
+    suggestedSkills: ["SkillCardInput[]"]
+  };
+}
+
+export function detailBatchOutputShape() {
+  return {
+    packs: [
+      {
+        itemId: "string; must match one of the guide item ids",
+        details: detailPackOutputShape().details,
+        suggestedSkills: ["optional SkillCardInput[]"]
+      }
+    ],
+    suggestedSkills: ["SkillCardInput[]"],
+    fallbackReason: "optional string; only when some item cannot fit in the response"
+  };
+}
+
 export function reviewOutputShape() {
   return {
     warnings: [
