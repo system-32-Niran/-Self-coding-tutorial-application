@@ -14,6 +14,8 @@ import {
   History,
   Lightbulb,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pencil,
   Play,
   RefreshCw,
@@ -53,7 +55,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 type PanelKey = "project" | "guide" | "editor" | "learning" | "detail";
-type DetailView = "guide" | "skill";
+type DetailView = "guide" | "skill" | "answer-overview";
 type SkillFilter = Skill["status"] | "all";
 
 const PANEL_LABELS: Record<PanelKey, string> = {
@@ -93,6 +95,40 @@ function detailPackKeys(itemId: string) {
 
 function firstDetailKeyForItem(cache: Record<string, GuideDetail>, itemId: string) {
   return detailPackKeys(itemId).find((key) => cache[key]) ?? "";
+}
+
+function buildGuideDetailText(item: GuideItem, detail: GuideDetail) {
+  return [
+    `# ${item.order}. ${item.title}`,
+    `## Mục đích\n${detail.purpose}`,
+    `## Cách dùng\n${detail.howToUse}`,
+    detail.techniques.length ? `## Kỹ thuật liên quan\n${detail.techniques.map((technique) => `- ${technique}`).join("\n")}` : "",
+    detail.commentSkeleton.length ? `## Comment hướng dẫn\n${detail.commentSkeleton.join("\n")}` : "",
+    detail.caution.length ? `## Lưu ý\n${detail.caution.map((item) => `- ${item}`).join("\n")}` : "",
+    detail.tinyExample ? `## Ví dụ nhỏ\n${detail.tinyExample}` : "",
+    detail.completeCode ? `## Code hoàn chỉnh\n${detail.completeCode}` : "",
+    detail.practiceTasks.length ? `## Bài luyện\n${detail.practiceTasks.map((task) => `- ${task}`).join("\n")}` : "",
+    detail.answerNotes?.length ? `## Ghi chú đáp án\n${detail.answerNotes.map((note) => `- ${note}`).join("\n")}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function buildAnswerOverviewText(entries: Array<{ item: GuideItem; detail: GuideDetail }>) {
+  return [
+    "# Tổng đáp án",
+    ...entries.map(({ item, detail }) =>
+      [
+        `## ${item.order}. ${item.title}`,
+        detail.purpose ? `### Mục đích\n${detail.purpose}` : "",
+        detail.commentSkeleton.length ? `### Comment hướng dẫn\n${detail.commentSkeleton.join("\n")}` : "",
+        detail.completeCode ? `### Code hoàn chỉnh\n${detail.completeCode}` : detail.tinyExample ? `### Ví dụ\n${detail.tinyExample}` : "",
+        detail.answerNotes?.length ? `### Ghi chú\n${detail.answerNotes.map((note) => `- ${note}`).join("\n")}` : ""
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    )
+  ].join("\n\n");
 }
 
 function formatDate(value?: string) {
@@ -138,6 +174,7 @@ export default function App() {
   const [skillQuery, setSkillQuery] = useState("");
   const [preview, setPreview] = useState<CommentPreview | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [detailExpanded, setDetailExpanded] = useState(false);
   const [visiblePanels, setVisiblePanels] = useState<Record<PanelKey, boolean>>({
     project: true,
     guide: true,
@@ -156,6 +193,15 @@ export default function App() {
   const hasUnsavedChanges = selectedFile.length > 0 && code !== savedCode;
   const selectedDetail = activeDetailKey ? detailCache[activeDetailKey] : undefined;
   const activeGoal = guide?.goal ?? goal;
+  const answerOverviewEntries = useMemo(
+    () =>
+      guide
+        ? guide.items
+            .map((item) => ({ item, detail: detailCache[detailKey(item.id, "answer", 1)] }))
+            .filter((entry): entry is { item: GuideItem; detail: GuideDetail } => Boolean(entry.detail))
+        : [],
+    [detailCache, guide]
+  );
 
   const skillCounts = useMemo(
     () => ({
@@ -611,6 +657,16 @@ export default function App() {
     setSkills(loaded.skills);
   }
 
+  async function copyText(text: string, successMessage = "Đã copy") {
+    if (!text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage(successMessage);
+    } catch {
+      setMessage("Không thể copy tự động, trình duyệt có thể đang chặn clipboard");
+    }
+  }
+
   async function confirmSkill(skill: Skill, status: Skill["status"]) {
     try {
       const response = await api.upsertSkill({ ...skill, status });
@@ -639,6 +695,11 @@ export default function App() {
   function openSkill(skill: Skill) {
     setSelectedSkill(skill);
     setDetailView("skill");
+    setVisiblePanels((current) => ({ ...current, detail: true }));
+  }
+
+  function openAnswerOverview() {
+    setDetailView("answer-overview");
     setVisiblePanels((current) => ({ ...current, detail: true }));
   }
 
@@ -1029,9 +1090,23 @@ export default function App() {
         )}
 
         {visiblePanels.detail && (
-          <section className="panel detail-panel" ref={detailPanelRef}>
+          <section className={detailExpanded ? "panel detail-panel expanded" : "panel detail-panel"} ref={detailPanelRef}>
+            <button
+              className="icon-button detail-expand-button"
+              onClick={() => setDetailExpanded((current) => !current)}
+              title={detailExpanded ? "Thu nhỏ chi tiết" : "Phóng to chi tiết"}
+              type="button"
+            >
+              {detailExpanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            </button>
             {detailView === "skill" && selectedSkill ? (
               <SkillDetail skill={selectedSkill} onConfirm={(status) => void confirmSkill(selectedSkill, status)} />
+            ) : detailView === "answer-overview" ? (
+              <AnswerOverviewPanel
+                entries={answerOverviewEntries}
+                missingItems={guide?.items.filter((item) => !detailCache[detailKey(item.id, "answer", 1)]) ?? []}
+                onCopy={(text, label) => void copyText(text, label)}
+              />
             ) : (
               <GuideDetailPanel
                 busy={busy}
@@ -1042,7 +1117,10 @@ export default function App() {
                 selectedFile={selectedFile}
                 onLoadPack={(item) => void loadDetailPack(item)}
                 onSelectDetail={selectCachedDetail}
+                onOpenAnswerOverview={openAnswerOverview}
                 onCreateComment={() => void createCommentPreview()}
+                answerOverviewCount={answerOverviewEntries.length}
+                onCopy={(text, label) => void copyText(text, label)}
               />
             )}
           </section>
@@ -1103,6 +1181,10 @@ export default function App() {
             <pre>{preview.preview}</pre>
             <div className="modal-actions">
               <button onClick={() => setPreview(null)} type="button">Hủy</button>
+              <button onClick={() => void copyText(preview.comment, "Đã copy comment preview")} type="button">
+                <Clipboard size={17} />
+                Copy comment
+              </button>
               <button className="primary" onClick={() => void applyComment()} type="button">
                 <Check size={17} />
                 Chèn comment
@@ -1228,7 +1310,10 @@ function GuideDetailPanel({
   selectedFile,
   onLoadPack,
   onSelectDetail,
-  onCreateComment
+  onOpenAnswerOverview,
+  onCreateComment,
+  answerOverviewCount,
+  onCopy
 }: {
   busy: string;
   selectedGuideItem: GuideItem | null;
@@ -1238,7 +1323,10 @@ function GuideDetailPanel({
   selectedFile: string;
   onLoadPack: (item: GuideItem) => void;
   onSelectDetail: (key: string) => void;
+  onOpenAnswerOverview: () => void;
   onCreateComment: () => void;
+  answerOverviewCount: number;
+  onCopy: (text: string, label?: string) => void;
 }) {
   const optionKeys = selectedGuideItem
     ? DETAIL_PACK_VARIANTS.map((variant) => ({
@@ -1267,6 +1355,10 @@ function GuideDetailPanel({
               {loadingPack ? <Loader2 className="spin" size={17} /> : <Sparkles size={17} />}
               {hasFullPack ? "Đã có trọn bộ" : hasAnyDetail ? "Tạo đủ 3 phần" : "Tạo trọn bộ chi tiết"}
             </button>
+            <button className="wide-button" onClick={onOpenAnswerOverview} type="button">
+              <BookOpen size={17} />
+              Tổng đáp án ({answerOverviewCount})
+            </button>
           </div>
           {hasAnyDetail ? (
             <div className="detail-tabs">
@@ -1290,13 +1382,25 @@ function GuideDetailPanel({
                 <h2>{selectedGuideItem.title}</h2>
                 <small>{selectedDetail.mode === "answer" ? "Đáp án tham khảo" : `Mức chi tiết ${selectedDetail.depth ?? 1}`}</small>
               </div>
+              <div className="detail-actions">
+                <button className="wide-button" onClick={() => onCopy(buildGuideDetailText(selectedGuideItem, selectedDetail), "Đã copy toàn bộ mục")} type="button">
+                  <Clipboard size={17} />
+                  Copy mục
+                </button>
+              </div>
             </div>
             <p>{selectedDetail.purpose}</p>
             <h3>Cách dùng</h3>
             <p>{selectedDetail.howToUse}</p>
             <h3>Kỹ thuật liên quan</h3>
             <ul>{selectedDetail.techniques.map((item) => <li key={item}>{item}</li>)}</ul>
-            <h3>Khung comment</h3>
+            <div className="section-title-row">
+              <h3>Khung comment</h3>
+              <button onClick={() => onCopy(selectedDetail.commentSkeleton.join("\n"), "Đã copy comment")} disabled={selectedDetail.commentSkeleton.length === 0} type="button">
+                <Clipboard size={15} />
+                Copy comment
+              </button>
+            </div>
             <pre>{selectedDetail.commentSkeleton.join("\n")}</pre>
             <h3>Lưu ý</h3>
             <ul>{selectedDetail.caution.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -1310,7 +1414,13 @@ function GuideDetailPanel({
             <pre>{selectedDetail.tinyExample}</pre>
             {selectedDetail.completeCode ? (
               <>
-                <h3>Code hoàn chỉnh</h3>
+                <div className="section-title-row">
+                  <h3>Code hoàn chỉnh</h3>
+                  <button onClick={() => onCopy(selectedDetail.completeCode ?? "", "Đã copy code")} type="button">
+                    <Clipboard size={15} />
+                    Copy code
+                  </button>
+                </div>
                 <pre>{selectedDetail.completeCode}</pre>
                 {selectedDetail.answerNotes?.length ? <ul>{selectedDetail.answerNotes.map((item) => <li key={item}>{item}</li>)}</ul> : null}
               </>
@@ -1330,6 +1440,82 @@ function GuideDetailPanel({
         </>
       ) : (
         <p className="muted">Chọn một mục hướng dẫn để xem chi tiết.</p>
+      )}
+    </>
+  );
+}
+
+function AnswerOverviewPanel({
+  entries,
+  missingItems,
+  onCopy
+}: {
+  entries: Array<{ item: GuideItem; detail: GuideDetail }>;
+  missingItems: GuideItem[];
+  onCopy: (text: string, label?: string) => void;
+}) {
+  return (
+    <>
+      <div className="panel-title">
+        <BookOpen size={18} />
+        <span>Tổng đáp án</span>
+      </div>
+      {entries.length === 0 ? (
+        <div className="empty-detail">
+          <p className="muted">Chưa có đáp án nào trong cache. Hãy dùng Tạo tất cả hoặc tạo trọn bộ chi tiết cho từng mục.</p>
+        </div>
+      ) : (
+        <div className="detail-content answer-overview">
+          <div className="detail-heading-row">
+            <div>
+              <h2>Toàn bộ đáp án đã lưu</h2>
+              <small>{entries.length} mục có đáp án{missingItems.length ? ` · thiếu ${missingItems.length} mục` : ""}</small>
+            </div>
+            <button className="wide-button" onClick={() => onCopy(buildAnswerOverviewText(entries), "Đã copy tổng đáp án")} type="button">
+              <Clipboard size={17} />
+              Copy tất cả
+            </button>
+          </div>
+
+          {missingItems.length ? (
+            <div className="learning-note">
+              <strong>Chưa đủ toàn bộ đáp án</strong>
+              <p>Các mục chưa có đáp án: {missingItems.map((item) => item.title).join(", ")}.</p>
+            </div>
+          ) : null}
+
+          {entries.map(({ item, detail }) => (
+            <section className="answer-section" key={item.id}>
+              <div className="detail-heading-row">
+                <div>
+                  <h3>{item.order}. {item.title}</h3>
+                  <small>{detail.purpose}</small>
+                </div>
+                <button className="wide-button" onClick={() => onCopy(buildGuideDetailText(item, detail), "Đã copy đáp án mục")} type="button">
+                  <Clipboard size={15} />
+                  Copy mục
+                </button>
+              </div>
+              <div className="section-title-row">
+                <h3>Comment hướng dẫn</h3>
+                <button onClick={() => onCopy(detail.commentSkeleton.join("\n"), "Đã copy comment")} disabled={detail.commentSkeleton.length === 0} type="button">
+                  <Clipboard size={15} />
+                  Copy comment
+                </button>
+              </div>
+              <pre>{detail.commentSkeleton.join("\n") || "Chưa có comment hướng dẫn."}</pre>
+              <div className="section-title-row">
+                <h3>Code hoàn chỉnh</h3>
+                <button onClick={() => onCopy(detail.completeCode ?? detail.tinyExample, "Đã copy code")} disabled={!detail.completeCode && !detail.tinyExample} type="button">
+                  <Clipboard size={15} />
+                  Copy code
+                </button>
+              </div>
+              <pre>{detail.completeCode || detail.tinyExample || "Chưa có code hoàn chỉnh cho mục này."}</pre>
+              {detail.answerNotes?.length ? <ul>{detail.answerNotes.map((note) => <li key={note}>{note}</li>)}</ul> : null}
+            </section>
+          ))}
+        </div>
       )}
     </>
   );

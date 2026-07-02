@@ -47,3 +47,22 @@ File này dùng để lưu những thay đổi quan trọng qua từng phiên b�
 - Add fallback behavior when full-detail generation exceeds token/output limits.
 - Improve Guide UI with detail strategy selector, cached detail tabs, compact Manual Bridge, and scrollable session outlines.
 - Add tests for full detail pack generation and Manual Bridge detail import.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+## v0.3.5: Fix Manual Bridge import for code strings
+
+### Added
+- Repair unescaped quotes inside completeCode when importing Manual Bridge JSON.
+- Clarify Manual Bridge prompt to require JSON-safe code strings.
+- Add regression test for Python code containing quoted strings.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+## v0.4.0: Improve guide detail viewing and answer overview
+
+### Added
+- Add expanded detail panel mode for easier reading.
+- Add copy actions for comments, code, sections, and preview comments.
+- Add full answer overview that combines cached answer details with guide comments.
+- Repair unescaped quotes in Manual Bridge completeCode imports.

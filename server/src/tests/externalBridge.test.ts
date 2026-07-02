@@ -149,3 +149,42 @@ test("external bridge import keeps full detail cache from manual JSON", () => {
   assert.equal(result.details?.["game-loop:detail:1"]?.purpose, "Hiểu vòng lặp game.");
   assert.equal(result.details?.["game-loop:answer:1"]?.completeCode, "import pygame\npygame.init()");
 });
+
+test("external bridge import repairs unescaped quotes inside completeCode", () => {
+  const result = parseExternalGuideResponse(`{
+    "title": "Flappy Bird bằng Pygame",
+    "goal": "Tạo game flappy bird bằng pygame",
+    "detectedStack": ["Python", "Pygame"],
+    "items": [
+      {
+        "id": "pygame-window-loop",
+        "title": "Tạo cửa sổ và game loop",
+        "summary": "Tạo cửa sổ Pygame.",
+        "kind": "file",
+        "order": 1
+      }
+    ],
+    "suggestedSkills": [],
+    "details": {
+      "pygame-window-loop:answer:1": {
+        "itemId": "pygame-window-loop",
+        "mode": "answer",
+        "depth": 1,
+        "purpose": "Code cửa sổ.",
+        "howToUse": "Chạy file Python.",
+        "techniques": ["Pygame Setup"],
+        "caution": [],
+        "commentSkeleton": ["# setup"],
+        "tinyExample": "",
+        "practiceTasks": ["Chạy code."],
+        "completeCode": "import pygame\\npygame.display.set_caption("Flappy Bird - Setup")",
+        "answerNotes": ["Dấu quote trong code được repair khi import."]
+      }
+    }
+  }`);
+
+  assert.equal(
+    result.details?.["pygame-window-loop:answer:1"]?.completeCode,
+    'import pygame\npygame.display.set_caption("Flappy Bird - Setup")'
+  );
+});

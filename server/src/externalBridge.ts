@@ -117,6 +117,7 @@ export function buildExternalGuidePrompt(input: {
         "Mỗi item phải có 3 detail: detail:1, more:2, answer:1.",
         "Lưu details trong object details với key dạng itemId:mode:depth, ví dụ game-loop:detail:1.",
         "Detail mode answer phải có completeCode chạy được và khớp item tương ứng.",
+        "completeCode là JSON string nên mọi dấu ngoặc kép bên trong code phải được escape thành \\\"; với Python nên ưu tiên dùng dấu nháy đơn trong code để tránh vỡ JSON.",
         "Dựa vào projectContext để phát hiện kỹ thuật/framework/cấu trúc đang có và thêm vào suggestedSkills.",
         "Mỗi suggestedSkill phải có definition, usage, example, pitfalls, practice.",
         "Với Java/OOP, item hướng dẫn phải bắt đầu bằng comment như Khai báo lớp, Khai báo thuộc tính, Constructor, Getter, Setter khi phù hợp."
@@ -136,7 +137,7 @@ export function buildExternalGuidePrompt(input: {
 }
 
 export function parseExternalGuideResponse(text: string): Omit<GuideSession, "id"> & { suggestedSkills: SkillCardInput[] } {
-  const parsed = parseProviderJson<unknown>("Manual Bridge", text);
+  const parsed = parseManualBridgeJson(text);
   const result = externalGuideSchema.parse(parsed);
   const items = result.items
     .slice()
@@ -157,6 +158,68 @@ export function parseExternalGuideResponse(text: string): Omit<GuideSession, "id
     details: normalizeImportedDetails(result, items),
     suggestedSkills: result.suggestedSkills
   };
+}
+
+function parseManualBridgeJson(text: string) {
+  try {
+    return parseProviderJson<unknown>("Manual Bridge", text);
+  } catch (error) {
+    const repaired = repairLooseCodeStringQuotes(text);
+    if (repaired !== text) {
+      try {
+        return parseProviderJson<unknown>("Manual Bridge", repaired);
+      } catch {
+        // Keep the original parse error so the message still points to invalid JSON.
+      }
+    }
+    throw error;
+  }
+}
+
+function repairLooseCodeStringQuotes(text: string) {
+  let repaired = text;
+  const fieldPattern = /"completeCode"\s*:\s*"/g;
+  let match = fieldPattern.exec(repaired);
+
+  while (match) {
+    const valueStart = match.index + match[0].length;
+    const valueEnd = findCodeStringEnd(repaired, valueStart);
+    if (valueEnd < 0) break;
+
+    const rawCode = repaired.slice(valueStart, valueEnd);
+    const escapedCode = escapeUnescapedQuotes(rawCode);
+    repaired = `${repaired.slice(0, valueStart)}${escapedCode}${repaired.slice(valueEnd)}`;
+    fieldPattern.lastIndex = valueStart + escapedCode.length + 1;
+    match = fieldPattern.exec(repaired);
+  }
+
+  return repaired;
+}
+
+function findCodeStringEnd(text: string, valueStart: number) {
+  const tail = text.slice(valueStart);
+  const answerNotes = /",\s*"answerNotes"\s*:/m.exec(tail);
+  if (answerNotes) return valueStart + answerNotes.index;
+
+  const objectEnd = /"\s*}\s*(?:,|})/m.exec(tail);
+  return objectEnd ? valueStart + objectEnd.index : -1;
+}
+
+function escapeUnescapedQuotes(value: string) {
+  let result = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    result += char === '"' && !isEscaped(value, index) ? '\\"' : char;
+  }
+  return result;
+}
+
+function isEscaped(value: string, index: number) {
+  let slashCount = 0;
+  for (let cursor = index - 1; cursor >= 0 && value[cursor] === "\\"; cursor -= 1) {
+    slashCount += 1;
+  }
+  return slashCount % 2 === 1;
 }
 
 function normalizeImportedDetails(parsed: z.infer<typeof externalGuideSchema>, items: GuideItem[]) {
